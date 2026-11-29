@@ -8,6 +8,8 @@ import {
   FaFileInvoiceDollar, FaLayerGroup, FaArrowRight, FaSpinner, FaEye, FaLock
 } from 'react-icons/fa';
 import api from '../../utils/api';
+import { useAuth } from '../../context/AuthContext';
+import { getLocalISOString, businessTimeToUtc } from '../../utils/timezoneUtils';
 import NiceSelect from '../NiceSelect';
 import PremiumDateTimePicker from '../PremiumDateTimePicker';
 import {
@@ -80,6 +82,7 @@ export default function PurchaseBillScanModal({
   toast = () => { },
 }) {
   const currencyDecimals = useCurrencyDecimals();
+  const { timezone } = useAuth();
   const [step, setStep] = useState('upload'); // 'upload' | 'scanning' | 'review' | 'saving'
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -90,7 +93,7 @@ export default function PurchaseBillScanModal({
   const [selectedVendorId, setSelectedVendorId] = useState('');
   const [selectedWarehouseId, setSelectedWarehouseId] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
-  const [purchaseDate, setPurchaseDate] = useState(() => toLocalInputValue(new Date()));
+  const [purchaseDate, setPurchaseDate] = useState(() => (timezone ? getLocalISOString(timezone) : toLocalInputValue(new Date())));
   const [detectedSupplierName, setDetectedSupplierName] = useState('');
   const [rawBillTotals, setRawBillTotals] = useState({ subtotal: 0, taxTotal: 0, grandTotal: 0 });
 
@@ -707,7 +710,8 @@ export default function PurchaseBillScanModal({
       const payload = {
         vendorId: selectedVendorId,
         warehouseId: selectedWarehouseId,
-        orderDate: new Date(purchaseDate).toISOString(),
+        // purchaseDate is a business-timezone wall-clock string; convert to the true UTC instant.
+        orderDate: businessTimeToUtc(purchaseDate, timezone) || new Date().toISOString(),
         orderStatus: 'COMPLETED',
         isReceived: true,
         paymentStatus: 'PAID',
