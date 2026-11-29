@@ -18,6 +18,7 @@ export default function CreditCustomerTable({
   openForm,
   handleViewOrder,
   handleViewPayment,
+  onEditPayment,
 }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -68,6 +69,7 @@ export default function CreditCustomerTable({
               openForm={openForm}
               handleViewOrder={handleViewOrder}
               handleViewPayment={handleViewPayment}
+              onEditPayment={onEditPayment}
             />
           ))}
           {customers.length === 0 && (

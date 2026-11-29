@@ -18,6 +18,7 @@ const CreditCustomerRow = React.memo(function CreditCustomerRow({
   openForm,
   handleViewOrder,
   handleViewPayment,
+  onEditPayment,
 }) {
   const isSuspended = String(customer.status || '').toUpperCase() === 'SUSPENDED';
   const isDebt = Number(customer.balance || 0) > 0;
@@ -69,6 +70,7 @@ const CreditCustomerRow = React.memo(function CreditCustomerRow({
               handleViewOrder={handleViewOrder}
               handleViewPayment={handleViewPayment}
               openPayment={openPayment}
+              onEditPayment={onEditPayment}
             />
           </td>
         </tr>

@@ -6,7 +6,28 @@ import api from '../../utils/api';
 import * as service from './creditCustomerService';
 import { isFeatureEnabled } from '../../utils/moduleVisibility';
 import { isVendorActive } from '../../hooks/usePurchaseOrders';
-import { getLocalISOString, businessTimeToUtc } from '../../utils/timezoneUtils';
+import { getLocalISOString, businessTimeToUtc, resolveTimezone } from '../../utils/timezoneUtils';
+
+// Payment dates come back as UTC (LocalDateTime without offset); convert to the business-local
+// YYYY-MM-DDTHH:mm string the date picker expects.
+function utcToBusinessLocalIso(value, profileTz) {
+  if (!value) return getLocalISOString(profileTz);
+  const raw = String(value);
+  const d = new Date(/(Z|[+-]\d{2}:?\d{2})$/.test(raw) ? raw : `${raw}Z`);
+  if (isNaN(d.getTime())) return getLocalISOString(profileTz);
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: resolveTimezone(profileTz),
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false,
+    }).formatToParts(d);
+    const g = (t) => parts.find((p) => p.type === t)?.value || '00';
+    const hh = g('hour') === '24' ? '00' : g('hour');
+    return `${g('year')}-${g('month')}-${g('day')}T${hh}:${g('minute')}`;
+  } catch {
+    return getLocalISOString(profileTz);
+  }
+}
 
 const emptyCustomerForm = {
   name: '',
@@ -61,6 +82,13 @@ export default function useCreditSettlements() {
   const [paymentMethod, setPaymentMethod] = useState('CASH');
   const [paymentDate, setPaymentDate] = useState(() => getLocalISOString(timezone));
   const [manualAllocations, setManualAllocations] = useState([]);
+  // When set, the payment modal edits this payment (void original + create replacement).
+  const [editingPayment, setEditingPayment] = useState(null);
+  const canEditPayments = userRole !== 'STAFF';
+
+  useEffect(() => {
+    if (!paymentCustomer) setEditingPayment(null);
+  }, [paymentCustomer]);
 
   // Expanded Customer Ledger
   const [expandedCustomer, setExpandedCustomer] = useState(null);
@@ -82,6 +110,12 @@ export default function useCreditSettlements() {
   const [vendorPaymentNotes, setVendorPaymentNotes] = useState('');
   const [vendorPaymentDate, setVendorPaymentDate] = useState(() => getLocalISOString(timezone));
   const [vendorManualAllocations, setVendorManualAllocations] = useState([]);
+  // When set, the vendor payment modal edits this payment (void original + create replacement).
+  const [editingVendorPayment, setEditingVendorPayment] = useState(null);
+
+  useEffect(() => {
+    if (!paymentVendor) setEditingVendorPayment(null);
+  }, [paymentVendor]);
 
   // Expanded Vendor Ledger
   const [expandedVendor, setExpandedVendor] = useState(null);
@@ -163,8 +197,8 @@ export default function useCreditSettlements() {
   React.useEffect(() => { ordersByVendorRef.current = ordersByVendor; }, [ordersByVendor]);
   React.useEffect(() => { paymentsByVendorRef.current = paymentsByVendor; }, [paymentsByVendor]);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const currentOrgId = orgId || (typeof window !== 'undefined' ? (require('js-cookie').default.get('orgId') || '') : '');
       const isSuperAdmin = userRole === 'SUPER_ADMIN';
@@ -198,7 +232,7 @@ export default function useCreditSettlements() {
     } catch (error) {
       notify('error', error.response?.data?.message || 'Failed to load credit settlements data');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [notify, orgId, userRole]);
 
@@ -333,8 +367,59 @@ export default function useCreditSettlements() {
     }
   };
 
+  const openEditCustomerPayment = (customer, payment) => {
+    setEditingPayment(payment);
+    setPaymentCustomer(customer);
+    setPaymentInvoice(null);
+    setPaymentAmount(String(payment.amount ?? ''));
+    setPaymentMethod(payment.paymentMethod || 'CASH');
+    setPaymentDate(utcToBusinessLocalIso(payment.transactionDate || payment.paymentDate, timezone));
+    setManualAllocations([]);
+  };
+
+  const editInFlight = React.useRef(false);
+
+  const submitEditedCustomerPayment = async () => {
+    if (editInFlight.current) return; // ignore double clicks: the second PUT would hit "already voided"
+    const amount = Number(paymentAmount || 0);
+    if (amount <= 0) return notify('error', 'Enter a payment amount');
+    // Voiding the original frees its amount, so the new ceiling is balance + original amount.
+    const maxPayable = Math.max(0, Number(paymentCustomer.balance || 0)) + Number(editingPayment.amount || 0);
+    if (amount > maxPayable + 0.01) return notify('error', `Amount exceeds outstanding due of ${money(maxPayable)}`);
+
+    const customer = paymentCustomer;
+    const original = editingPayment;
+    editInFlight.current = true;
+    try {
+      await service.editPayment(customer.id, original.paymentId, {
+        amount,
+        paymentMethod,
+        paymentDate: businessTimeToUtc(paymentDate, timezone) || null,
+        allocationMode: config?.creditAllocationMode || 'OLDEST_FIRST',
+        invoiceId: original.invoiceId || null,
+        allocations: [],
+      });
+      notify('success', 'Payment updated — original voided and replacement recorded');
+      setPaymentCustomer(null);
+      setPaymentInvoice(null);
+      setPaymentAmount('');
+      setManualAllocations([]);
+      // Refresh in parallel and without the full-page spinner so the ledger stays on screen.
+      await Promise.all([
+        loadCustomerOrders(customer, true),
+        loadCustomerPayments(customer, true),
+        loadData({ silent: true }),
+      ]);
+    } catch (error) {
+      notify('error', error.response?.data?.message || 'Payment edit failed');
+    } finally {
+      editInFlight.current = false;
+    }
+  };
+
   const submitCustomerPayment = async () => {
     if (!paymentCustomer) return;
+    if (editingPayment) return submitEditedCustomerPayment();
     const amount = Number(paymentAmount || 0);
     if (amount <= 0) return notify('error', 'Enter a payment amount');
 
@@ -614,8 +699,56 @@ export default function useCreditSettlements() {
     }
   };
 
+  const openEditVendorPayment = (vendor, payment) => {
+    setEditingVendorPayment(payment);
+    setPaymentVendor(vendor);
+    setVendorPaymentOrder(null);
+    setVendorPaymentAmount(String(payment.amount ?? payment.amountPaid ?? ''));
+    setVendorPaymentMethod(payment.paymentMethod || 'CASH');
+    setVendorPaymentNotes('');
+    setVendorPaymentDate(utcToBusinessLocalIso(payment.transactionDate || payment.paymentDate, timezone));
+    setVendorManualAllocations([]);
+  };
+
+  const submitEditedVendorPayment = async () => {
+    if (editInFlight.current) return;
+    const amount = Number(vendorPaymentAmount || 0);
+    if (amount <= 0) return notify('error', 'Enter a valid payment amount');
+    const vendor = paymentVendor;
+    const original = editingVendorPayment;
+    editInFlight.current = true;
+    try {
+      setSavingVendor(true);
+      await api.put(`/api/v1/credit/partners/${vendor.id}/payments/${original.paymentId}`, {
+        amount,
+        paymentMethod: vendorPaymentMethod,
+        description: vendorPaymentNotes || null,
+        paymentDate: businessTimeToUtc(vendorPaymentDate, timezone) || null,
+        invoiceId: original.invoiceId || null,
+        partnerType: 'VENDOR',
+      });
+      notify('success', 'Vendor payment updated — original voided and replacement recorded');
+      setPaymentVendor(null);
+      setVendorPaymentOrder(null);
+      setVendorPaymentAmount('');
+      setVendorPaymentNotes('');
+      setVendorManualAllocations([]);
+      await Promise.all([
+        loadData({ silent: true }),
+        loadVendorOrders({ id: vendor.id }, true),
+        loadVendorPayments({ id: vendor.id }, true),
+      ]);
+    } catch (error) {
+      notify('error', error.response?.data?.message || 'Vendor payment edit failed');
+    } finally {
+      editInFlight.current = false;
+      setSavingVendor(false);
+    }
+  };
+
   const submitVendorPayment = async () => {
     if (!paymentVendor) return;
+    if (editingVendorPayment) return submitEditedVendorPayment();
     const amount = Number(vendorPaymentAmount || 0);
     if (amount <= 0) return notify('error', 'Enter a valid payment amount');
 
@@ -727,6 +860,8 @@ export default function useCreditSettlements() {
     saveCustomer,
     toggleCustomerStatus,
     openCustomerPayment,
+    editingPayment,
+    openEditCustomerPayment: canEditPayments ? openEditCustomerPayment : undefined,
     submitCustomerPayment,
     toggleCustomerOrders,
 
@@ -760,6 +895,8 @@ export default function useCreditSettlements() {
     saveVendor,
     toggleVendorStatus,
     openVendorPayment,
+    editingVendorPayment,
+    openEditVendorPayment: canEditPayments ? openEditVendorPayment : undefined,
     submitVendorPayment,
     toggleVendorOrders,
   };

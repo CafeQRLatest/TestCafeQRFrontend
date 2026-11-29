@@ -73,6 +73,8 @@ function CreditSettlementsContent() {
     saveCustomer,
     toggleCustomerStatus,
     openCustomerPayment,
+    editingPayment,
+    openEditCustomerPayment,
     submitCustomerPayment,
     toggleCustomerOrders,
 
@@ -106,6 +108,8 @@ function CreditSettlementsContent() {
     saveVendor,
     toggleVendorStatus,
     openVendorPayment,
+    editingVendorPayment,
+    openEditVendorPayment,
     submitVendorPayment,
     toggleVendorOrders,
   } = useCreditSettlements();
@@ -163,6 +167,7 @@ function CreditSettlementsContent() {
             openForm={openVendorForm}
             handleViewOrder={handleViewOrder}
             handleViewPayment={handleViewPayment}
+            onEditPayment={openEditVendorPayment}
           />
         ) : (
           <CreditCustomerTable
@@ -181,6 +186,7 @@ function CreditSettlementsContent() {
             openForm={openCustomerForm}
             handleViewOrder={handleViewOrder}
             handleViewPayment={handleViewPayment}
+            onEditPayment={openEditCustomerPayment}
           />
         )}
 
@@ -199,6 +205,7 @@ function CreditSettlementsContent() {
         {paymentCustomer && (
           <PaymentModal
             customer={paymentCustomer}
+            editingPayment={editingPayment}
             invoice={paymentInvoice}
             amount={paymentAmount}
             setAmount={setPaymentAmount}
@@ -231,6 +238,7 @@ function CreditSettlementsContent() {
         {paymentVendor && (
           <VendorPaymentModal
             vendor={paymentVendor}
+            editingPayment={editingVendorPayment}
             order={vendorPaymentOrder}
             amount={vendorPaymentAmount}
             setAmount={setVendorPaymentAmount}

@@ -5,6 +5,7 @@ import { fetchPurchasePaymentTypes } from '../../services/paymentApi';
 
 export default function VendorPaymentModal({
   vendor,
+  editingPayment,
   order,
   amount,
   setAmount,
@@ -111,10 +112,17 @@ export default function VendorPaymentModal({
     <div className="rpt-modal-overlay" onMouseDown={onClose}>
       <div className="rpt-modal" onMouseDown={(event) => event.stopPropagation()} style={{ maxWidth: '540px' }}>
         <h2 className="modal-title">
-          {order 
-            ? `Settle Purchase Order ${order.poNumber || order.orderNo}` 
-            : 'Record Vendor Payment'}
+          {editingPayment
+            ? `Edit Payment ${editingPayment.referenceNo || ''}`.trim()
+            : order
+              ? `Settle Purchase Order ${order.poNumber || order.orderNo}`
+              : 'Record Vendor Payment'}
         </h2>
+        {editingPayment && (
+          <p className="form-hint" style={{ margin: '0 0 12px' }}>
+            Saving voids the original payment ({money(editingPayment.amount ?? editingPayment.amountPaid)}) and records a new one.
+          </p>
+        )}
         
         <div className="payment-summary-banner">
           <div className="summary-item">
@@ -205,7 +213,7 @@ export default function VendorPaymentModal({
           </div>
         </div>
 
-        {!order && manualAllocations.length > 0 && (
+        {!order && !editingPayment && manualAllocations.length > 0 && (
           <div className="manual-box" style={{ marginTop: '16px', background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
             <strong style={{ fontSize: '12px', color: '#0f172a', display: 'block', marginBottom: '8px' }}>
               Purchase Bill Allocation (per order)
@@ -260,7 +268,7 @@ export default function VendorPaymentModal({
             onClick={submitPayment}
             disabled={saving || !amount || Number(amount) <= 0}
           >
-            {saving ? 'Processing...' : 'Record Payment'}
+            {saving ? 'Processing...' : editingPayment ? 'Save Changes' : 'Record Payment'}
           </button>
         </div>
       </div>

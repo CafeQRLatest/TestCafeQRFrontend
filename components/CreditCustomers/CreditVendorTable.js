@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { FaBook, FaCheck, FaEye, FaPause, FaWallet, FaFileAlt } from 'react-icons/fa';
+import { FaBook, FaCheck, FaEye, FaPause, FaWallet, FaFileAlt, FaEdit } from 'react-icons/fa';
 import PageSizeSelect from './PageSizeSelect';
 import { isVendorActive } from '../../hooks/usePurchaseOrders';
 import { formatTzDate } from '../../utils/timezoneUtils';
@@ -19,6 +19,7 @@ export default function CreditVendorTable({
   openForm,
   handleViewOrder,
   handleViewPayment,
+  onEditPayment,
 }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -355,6 +356,7 @@ export default function CreditVendorTable({
                                       <th>Date</th>
                                       <th>Method</th>
                                       <th className="r">Amount Paid</th>
+                                      {onEditPayment && <th>Action</th>}
                                     </tr>
                                   </thead>
                                   <tbody>
@@ -380,6 +382,20 @@ export default function CreditVendorTable({
                                         <td className="r rpt-amt text-success">
                                           {money(pay.amount ?? pay.amountPaid ?? 0)}
                                         </td>
+                                        {onEditPayment && (
+                                          <td>
+                                            {pay.paymentId && (
+                                              <button
+                                                type="button"
+                                                className="btn-action btn-action-edit"
+                                                onClick={() => onEditPayment(vendor, pay)}
+                                                title="Edit payment (voids this payment and creates a new one)"
+                                              >
+                                                <FaEdit />
+                                              </button>
+                                            )}
+                                          </td>
+                                        )}
                                       </tr>
                                     ))}
                                   </tbody>

@@ -5,6 +5,8 @@ import { downloadCsv, downloadWorkbook, toObjects, columnWidths, groupSum, num }
 import api from '../../utils/api';
 import NiceSelect from '../NiceSelect';
 import { useNotification } from '../../context/NotificationContext';
+import { useAuth } from '../../context/AuthContext';
+import { getTakeawayLabel } from '../../utils/businessTerms';
 import { formatTzDate, businessTimeToUtc } from '../../utils/timezoneUtils';
 import { printUniversal } from '../../utils/printGateway';
 import { buildThermalReportText } from '../../utils/thermalReportFormatter';
@@ -26,7 +28,14 @@ const SALES_TABS = [
   { key: 'payments', label: 'Payment Methods', icon: <FaCreditCard /> },
   { key: 'tax', label: 'Tax Report', icon: <FaFileInvoice /> },
   { key: 'hourly', label: 'Hourly Trends', icon: <FaClock /> },
+  { key: 'orderType', label: 'Order Type History', icon: <FaTag /> },
 ];
+const orderTypeLabelFor = (posType) => (t) => {
+  if (t === 'TAKEAWAY') return getTakeawayLabel(posType);
+  if (t === 'DINE_IN') return 'Dine In';
+  if (t === 'DELIVERY') return 'Delivery';
+  return String(t || '—').replace(/_/g, ' ');
+};
 const CREDIT_TAB = { key: 'credit', label: 'Credit Sales', icon: <FaBook /> };
 
 export default function SalesReportView({
@@ -47,6 +56,8 @@ export default function SalesReportView({
   const viewDocument = propViewDoc || onViewDoc;
   const handleVoid = propHandleVoid || onVoidInvoice;
   const { notify } = useNotification();
+  const { posType } = useAuth();
+  const orderTypeLabel = orderTypeLabelFor(posType);
   const [subTab, setSubTab] = useState('summary');
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(null);
@@ -58,6 +69,7 @@ export default function SalesReportView({
   const [payments, setPayments] = useState([]);
   const [taxData, setTaxData] = useState([]);
   const [hourly, setHourly] = useState([]);
+  const [orderTypeRows, setOrderTypeRows] = useState([]);
   const [creditReport, setCreditReport] = useState(null);
   const [creditCustomers, setCreditCustomers] = useState([]);
   const [creditCustomerFilter, setCreditCustomerFilter] = useState('ALL');
@@ -214,6 +226,7 @@ export default function SalesReportView({
         payments: '/api/v1/reports/payment-breakdown',
         tax: '/api/v1/reports/tax-summary',
         hourly: '/api/v1/reports/hourly',
+        orderType: '/api/v1/reports/order-type-history',
         credit: '/api/v1/credit/report',
       }[t];
       if (!ep) return;
@@ -231,6 +244,7 @@ export default function SalesReportView({
         else if (t === 'payments') setPayments(d || []);
         else if (t === 'tax') setTaxData(d || []);
         else if (t === 'hourly') setHourly(d || []);
+        else if (t === 'orderType') setOrderTypeRows(d || []);
         else if (t === 'credit') setCreditReport(d || null);
       }
     } catch (e) {
@@ -1016,6 +1030,80 @@ export default function SalesReportView({
     );
   };
 
+  const renderOrderType = () => {
+    if (orderTypeRows.length === 0) return <div className="rpt-sales-empty">No order type data for selected range</div>;
+
+    // Totals per order type, and per-day history with one column pair per type
+    const typeTotals = {};
+    orderTypeRows.forEach((r) => {
+      const t = r.orderType || 'UNKNOWN';
+      const cnt = Number(r.orderCount || 0);
+      const amt = Number(r.totalAmount || 0);
+      typeTotals[t] = typeTotals[t] || { count: 0, amount: 0 };
+      typeTotals[t].count += cnt;
+      typeTotals[t].amount += amt;
+    });
+    const types = Object.keys(typeTotals).sort((a, b) => typeTotals[b].amount - typeTotals[a].amount);
+    const grandCount = types.reduce((s, t) => s + typeTotals[t].count, 0);
+    const grandAmount = types.reduce((s, t) => s + typeTotals[t].amount, 0);
+
+    const summaryRows = types.map((t) => ({
+      type: orderTypeLabel(t),
+      count: typeTotals[t].count,
+      amount: typeTotals[t].amount,
+      avg: typeTotals[t].count ? typeTotals[t].amount / typeTotals[t].count : 0,
+      share: grandAmount ? (typeTotals[t].amount / grandAmount) * 100 : 0,
+    }));
+
+    return (
+      <>
+        <div className="rpt-sales-toolbar">
+          <button className="rpt-sales-btn" onClick={() => exportCSV(
+            ['Order Type', 'Orders', 'Amount', 'Avg / Order', 'Share %'],
+            summaryRows.map(r => [r.type, r.count, r.amount, r.avg, r.share.toFixed(1)].map(csvCell).join(',')),
+            'order_type_history'
+          )}><FaFileCsv /> CSV</button>
+          <button className="rpt-sales-btn" onClick={() => exportExcel(
+            summaryRows.map(r => ({ 'Order Type': r.type, 'Orders': r.count, 'Amount': r.amount, 'Avg / Order': r.avg, 'Share %': Number(r.share.toFixed(1)) })),
+            'Order Type History', 'order_type_history'
+          )}><FaFileExcel /> Excel</button>
+        </div>
+
+        <div className="rpt-sales-tbl-wrap">
+          <table className="rpt-sales-tbl">
+            <thead>
+              <tr>
+                <th>Order Type</th>
+                <th className="r">Orders</th>
+                <th className="r">Amount</th>
+                <th className="r">Avg / Order</th>
+                <th className="r">Share</th>
+              </tr>
+            </thead>
+            <tbody>
+              {summaryRows.map((r) => (
+                <tr key={r.type}>
+                  <td>{r.type}</td>
+                  <td className="r">{r.count}</td>
+                  <td className="r">{SYM}{fmt(r.amount)}</td>
+                  <td className="r">{SYM}{fmt(r.avg)}</td>
+                  <td className="r">{r.share.toFixed(1)}%</td>
+                </tr>
+              ))}
+              <tr className="rpt-sales-tbl-total-row" style={{ fontWeight: 800 }}>
+                <td>Total</td>
+                <td className="r">{grandCount}</td>
+                <td className="r">{SYM}{fmt(grandAmount)}</td>
+                <td className="r">{SYM}{fmt(grandCount ? grandAmount / grandCount : 0)}</td>
+                <td className="r">100.0%</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </>
+    );
+  };
+
   const renderHourly = () => {
     const maxAmt = hourly.length ? Math.max(...hourly.map(h => Number(h.totalAmount || 0)), 1) : 1;
     return hourly.length === 0 ? <div className="rpt-sales-empty">No hourly data</div> : (
@@ -1236,6 +1324,7 @@ export default function SalesReportView({
     payments: renderPayments,
     tax: renderTax,
     hourly: renderHourly,
+    orderType: renderOrderType,
     credit: renderCredit
   };
 

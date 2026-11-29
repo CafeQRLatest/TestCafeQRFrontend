@@ -5,6 +5,7 @@ import { fetchSalesPaymentTypes } from '../../services/paymentApi';
 
 export default function PaymentModal({
   customer,
+  editingPayment,
   invoice,
   amount,
   setAmount,
@@ -111,10 +112,17 @@ export default function PaymentModal({
     <div className="rpt-modal-overlay" onMouseDown={onClose}>
       <div className="rpt-modal" onMouseDown={(event) => event.stopPropagation()} style={{ maxWidth: '540px' }}>
         <h2 className="modal-title">
-          {invoice 
-            ? `Pay for Order ${invoice.orderNo || invoice.invoiceNo}` 
-            : 'Record Customer Payment'}
+          {editingPayment
+            ? `Edit Payment ${editingPayment.referenceNo || ''}`.trim()
+            : invoice
+              ? `Pay for Order ${invoice.orderNo || invoice.invoiceNo}`
+              : 'Record Customer Payment'}
         </h2>
+        {editingPayment && (
+          <p className="form-hint" style={{ margin: '0 0 12px' }}>
+            Saving voids the original payment ({money(editingPayment.amount)}) and records a new one.
+          </p>
+        )}
         
         <div className="payment-summary-banner">
           <div className="summary-item">
@@ -165,7 +173,11 @@ export default function PaymentModal({
               placeholder="0.00"
               autoFocus
             />
-            {invoice ? (
+            {editingPayment ? (
+              <span className="form-hint">
+                Max payable: <strong>{money(Math.max(0, customerBalance) + Number(editingPayment.amount || 0))}</strong>
+              </span>
+            ) : invoice ? (
               <span className="form-hint">
                 Direct payment for this order. Max: <strong>{money(invoiceDue || invoiceTotal)}</strong>
               </span>
@@ -194,7 +206,7 @@ export default function PaymentModal({
           </div>
         </div>
 
-        {config?.creditAllocationMode === 'MANUAL' && manualAllocations.length > 0 && (
+        {!editingPayment && config?.creditAllocationMode === 'MANUAL' && manualAllocations.length > 0 && (
           <div className="manual-box">
             <strong>Invoice Allocation Settings</strong>
             <div className="allocation-list">
@@ -228,7 +240,7 @@ export default function PaymentModal({
         
         <div className="modal-actions">
           <button className="rpt-modal-btn rpt-modal-btn-outline" onClick={onClose}>Cancel</button>
-          <button className="primary" onClick={submitPayment}>Record Payment</button>
+          <button className="primary" onClick={submitPayment}>{editingPayment ? 'Save Changes' : 'Record Payment'}</button>
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { FaWallet, FaFileExcel, FaFilePdf } from 'react-icons/fa';
+import { FaWallet, FaFileExcel, FaFilePdf, FaEdit } from 'react-icons/fa';
 import { formatTzDate } from '../../utils/timezoneUtils';
 import { useNotification } from '../../context/NotificationContext';
 import PageSizeSelect from './PageSizeSelect';
@@ -17,6 +17,7 @@ export default function CustomerLedgerPanel({
   handleViewOrder,
   handleViewPayment,
   openPayment,
+  onEditPayment,
 }) {
   const { notify } = useNotification() || {};
   const [exporting, setExporting] = useState(false);
@@ -287,6 +288,7 @@ export default function CustomerLedgerPanel({
                   <th>Date</th>
                   <th className="r">Amount Paid</th>
                   <th>Method</th>
+                  {onEditPayment && <th>Action</th>}
                 </tr>
               </thead>
               <tbody>
@@ -306,6 +308,18 @@ export default function CustomerLedgerPanel({
                     <td className="text-muted">
                       {payment.paymentMethod}
                     </td>
+                    {onEditPayment && (
+                      <td>
+                        <button
+                          type="button"
+                          className="btn-action btn-action-edit"
+                          onClick={() => onEditPayment(customer, payment)}
+                          title="Edit payment (voids this payment and creates a new one)"
+                        >
+                          <FaEdit />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

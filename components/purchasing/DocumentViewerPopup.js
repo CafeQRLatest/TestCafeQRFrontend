@@ -229,6 +229,22 @@ export default function DocumentViewerPopup({
   const [loadingOrder, setLoadingOrder] = React.useState(false);
   React.useEffect(() => { setCurrentOrder(order); setRevisions([]); setShowHistory(false); setLoadingOrder(false); }, [order]);
 
+  // Payment revision history (sales / purchase / expense / credit settlement payments).
+  // Loaded up front so the link only shows when the payment has actually been revised.
+  const [payRevisions, setPayRevisions] = React.useState([]);
+  const [showPayHistory, setShowPayHistory] = React.useState(false);
+  const paymentDocId = docType === 'payment' ? (currentOrder?.paymentId || currentOrder?.id || null) : null;
+  React.useEffect(() => {
+    setPayRevisions([]);
+    setShowPayHistory(false);
+    if (!paymentDocId) return;
+    let alive = true;
+    api.get(`/api/v1/payments/${paymentDocId}/revisions`)
+      .then((res) => { if (alive) setPayRevisions(res.data?.data || []); })
+      .catch(() => { /* not a payment id / no access: simply no history link */ });
+    return () => { alive = false; };
+  }, [paymentDocId]);
+
   // Callers like Reports & Billing don't pass vendors/warehouses lists, so load the
   // supplier and warehouse of a purchase document by id when the props can't resolve them.
   const [fetchedVendor, setFetchedVendor] = React.useState(null);
@@ -1341,6 +1357,19 @@ export default function DocumentViewerPopup({
           </>
         )}
 
+        {/* ── Payment revision history link (shown when the payment has been edited/revised) ── */}
+        {docType === 'payment' && payRevisions.length > 1 && (
+          <>
+            <div className="dv-rule" />
+            <div className="dv-cell" style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <span className="dv-lbl" style={{ marginBottom: 0 }}>Payment History</span>
+              <button className="dv-history-btn" onClick={() => setShowPayHistory(true)}>
+                📋 View {payRevisions.length - 1} revision{payRevisions.length - 1 !== 1 ? 's' : ''}
+              </button>
+            </div>
+          </>
+        )}
+
         {/* ── comments & delivery ── */}
         {(() => {
           const deliveryDetails = currentOrder.description ? parseDeliveryDetails(currentOrder.description) : null;
@@ -1438,6 +1467,52 @@ export default function DocumentViewerPopup({
             </>
           );
         })()}
+
+        {/* ── Payment History Modal ── */}
+        {showPayHistory && (
+          <div className="dv-history-overlay" onClick={() => setShowPayHistory(false)}>
+            <div className="dv-history-modal" onClick={e => e.stopPropagation()}>
+              <div className="dv-history-header">
+                <span>📋 Payment History — {payRevisions[payRevisions.length - 1]?.referenceNo || currentOrder.referenceNo}</span>
+                <button className="dv-history-close" onClick={() => setShowPayHistory(false)}>✕</button>
+              </div>
+              <div className="dv-history-list">
+                {payRevisions.map((rev) => {
+                  const isVoid = rev.status === 'VOID';
+                  const when = rev.paymentDate || rev.createdAt;
+                  return (
+                    <div key={rev.id} className={`dv-history-card ${isVoid ? 'dv-history-void' : 'dv-history-current'}`}>
+                      <div className="dv-history-card-head">
+                        <span className="dv-history-rev">
+                          {rev.current ? '✅ Current' : `🔁 Rev ${rev.revisionNumber}`}
+                        </span>
+                        <span className={`dv-history-badge ${isVoid ? 'void' : 'active'}`}>
+                          {isVoid ? 'VOIDED' : 'ACTIVE'}
+                        </span>
+                        <span className="dv-history-date">
+                          {when ? formatDateFn(when, effectiveTz, { format: 'datetime' }) : '—'}
+                        </span>
+                      </div>
+                      <div className="dv-history-card-ref" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                        <span className="dv-history-mono">{rev.referenceNo}</span>
+                        {(rev.createdBy || rev.updatedBy) && (
+                          <span className="dv-history-meta" style={{ fontSize: '11px', color: '#64748b' }}>
+                            {rev.createdBy && <span>Created by: <strong>{resolveUserName(rev.createdBy)}</strong></span>}
+                            {rev.updatedBy && rev.updatedBy !== rev.createdBy && <span style={{ marginLeft: 8 }}>• Updated by: <strong>{resolveUserName(rev.updatedBy)}</strong></span>}
+                          </span>
+                        )}
+                      </div>
+                      <div className="dv-history-total" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '4px 14px' }}>
+                        <span>Method: <strong>{rev.paymentMethod || '—'}</strong></span>
+                        <span>Amount: <strong>{currencySymbol}{parseFloat(rev.amount || 0).toFixed(currencyDecimals)}</strong></span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* ── Order History Modal ── */}
         {showHistory && (
