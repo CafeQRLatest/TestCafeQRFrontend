@@ -24,6 +24,8 @@ import { saveCustomer, createSaleOrder } from '../services/posSaleApi';
 import { cartKeyFor, withoutDiscounts } from '../../CounterSale/domain/cart';
 import { extractUniqueCategories } from '../../CounterSale/domain/products';
 import { keepCategoryOrder } from '../../CounterSale/domain/categoryOrder';
+import { getPosChannel } from '../../../utils/productChannels';
+import usePosChannelProducts from './usePosChannelProducts';
 
 /**
  * POS Sale V2 Controller Hook
@@ -61,7 +63,7 @@ export default function usePosSaleController({
   });
 
   const {
-    products,
+    products: bootstrapProducts,
     config,
     allCustomers,
     setAllCustomers,
@@ -110,6 +112,20 @@ export default function usePosSaleController({
     setItemDescription,
   } = cartHook;
 
+  // Order mode flags (also decide which product channel this screen sells on)
+  const isTakeawayOrder = initialTable?.orderType === 'TAKEAWAY' || router?.query?.mode === 'TAKEAWAY';
+  const isDeliveryOrder = initialTable?.orderType === 'DELIVERY' || router?.query?.mode === 'DELIVERY';
+  // Before the router is ready (and with no table) the mode is unknown: leave the flags
+  // undefined so getPosChannel falls back to TAKEAWAY instead of flashing the dine-in list.
+  const modeKnown = Boolean(initialTable) || router?.isReady !== false;
+  const posChannel = getPosChannel(modeKnown ? { isTakeawayOrder, isDeliveryOrder } : {});
+
+  // Bootstrap products are always the TAKEAWAY list; other channels are fetched and refetched on switch.
+  const { products, refetch: refetchChannelProducts } = usePosChannelProducts({
+    channel: posChannel,
+    bootstrapProducts
+  });
+
   // 3. In-Memory Product Catalog Filtering & Pagination (V2)
   const catalogHook = usePosProductCatalog({
     initialProducts: products,
@@ -134,6 +150,11 @@ export default function usePosSaleController({
     addFromStandardSearch,
     PRODUCT_PAGE_SIZE
   } = catalogHook;
+
+  // A different channel means a different product list: restart from the first page.
+  useEffect(() => {
+    setProductPage(0);
+  }, [posChannel, setProductPage]);
 
   // 4. Customer & Credit Picker (V2 On-Demand Fast Search)
   const customerHook = usePosCustomerSelection({
@@ -229,8 +250,6 @@ export default function usePosSaleController({
     }
   }, [config]);
 
-  const isTakeawayOrder = initialTable?.orderType === 'TAKEAWAY' || router?.query?.mode === 'TAKEAWAY';
-  const isDeliveryOrder = initialTable?.orderType === 'DELIVERY' || router?.query?.mode === 'DELIVERY';
   const isDineInOrder = !isTakeawayOrder && !isDeliveryOrder;
 
   const hideKitchenForTakeaway = isTakeawayOrder && (config?.takeawayHideKitchenMode === true || config?.pm_takeaway_hide_kitchen === true);
@@ -586,6 +605,8 @@ export default function usePosSaleController({
           return sorted;
         });
 
+        refetchChannelProducts();
+
         setCart(prevCart => prevCart.map(item => {
           if (String(item.productId || item.id) === updatedProductId) {
             if (!item.variantId) {
@@ -624,6 +645,7 @@ export default function usePosSaleController({
         String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' })
       );
       bootstrap.setProducts(sortedProducts);
+      refetchChannelProducts();
       
       if (freshBootstrap.categories && freshBootstrap.categories.length > 0) {
         // Server already ordered these per the category sort mode - keep that order.
@@ -637,7 +659,7 @@ export default function usePosSaleController({
     } catch (err) {
       console.warn("Failed to refresh product list:", err);
     }
-  }, [bootstrap, setCart]);
+  }, [bootstrap, setCart, refetchChannelProducts]);
 
   const startNewProductForPopup = useCallback((initialData = null) => {
     const isEvent = Boolean(initialData && (initialData.nativeEvent || initialData.target || typeof initialData.stopPropagation === 'function' || initialData._reactName));
