@@ -801,22 +801,11 @@ export default function PurchaseReportView({
       const method = String(p.paymentMethod || 'OTHER').toUpperCase();
       const amt = Number(p.totalAmount || 0);
       const count = Number(p.orderCount || 1);
-      if (method === 'MIXED') {
-        const half = Math.round((amt / 2) * 100) / 100;
-        const rem = amt - half;
-        if (!payMap['CASH']) payMap['CASH'] = { paymentMethod: 'CASH', totalAmount: 0, orderCount: 0 };
-        payMap['CASH'].totalAmount += half;
-        payMap['CASH'].orderCount += count;
-
-        if (!payMap['ONLINE']) payMap['ONLINE'] = { paymentMethod: 'ONLINE', totalAmount: 0, orderCount: 0 };
-        payMap['ONLINE'].totalAmount += rem;
-        payMap['ONLINE'].orderCount += count;
-      } else {
-        const key = p.paymentMethod || 'OTHER';
-        if (!payMap[key]) payMap[key] = { ...p, paymentMethod: key, totalAmount: 0, orderCount: 0 };
-        payMap[key].totalAmount += amt;
-        payMap[key].orderCount += count;
-      }
+      // The server already returns each MIXED order's real per-method amounts; never guess a split here.
+      const key = p.paymentMethod || 'OTHER';
+      if (!payMap[key]) payMap[key] = { ...p, paymentMethod: key, totalAmount: 0, orderCount: 0 };
+      payMap[key].totalAmount += amt;
+      payMap[key].orderCount += count;
     });
     const list = Object.values(payMap).sort((a, b) => b.totalAmount - a.totalAmount);
     const totalOutflow = list.reduce((s, p) => s + Number(p.totalAmount || 0), 0);

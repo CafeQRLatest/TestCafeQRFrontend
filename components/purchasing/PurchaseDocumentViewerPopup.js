@@ -42,6 +42,8 @@ export default function PurchaseDocumentViewerPopup({
   const [activeDocType, setActiveDocType] = useState(docType || 'order');
   const [currentOrder, setCurrentOrder] = useState(order);
   const [linkedPayments, setLinkedPayments] = useState([]);
+  // Which payment the Payment document shows (a mixed purchase has one payment per method).
+  const [selectedPayment, setSelectedPayment] = useState(null);
   const [linkedInvoice, setLinkedInvoice] = useState(null);
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [revisions, setRevisions] = useState([]);
@@ -74,6 +76,10 @@ export default function PurchaseDocumentViewerPopup({
   const [splits, setSplits] = useState([]);
   const [loadingSplits, setLoadingSplits] = useState(false);
   const [showSplitsToggle, setShowSplitsToggle] = useState(false);
+
+  useEffect(() => {
+    setSelectedPayment(null);
+  }, [order?.id, order?.orderId]);
 
   useEffect(() => {
     setCurrentOrder(order);
@@ -157,14 +163,20 @@ export default function PurchaseDocumentViewerPopup({
 
   const invoiceNumStr = linkedInvoice?.invoiceNo || currentOrder?.invoiceNo || (currentOrder?.orderNo ? 'BILL-' + currentOrder.orderNo.replace(/^PO-/, '') : '—');
 
+  // The single payment shown in the Payment document: the one clicked, else the order's first.
+  const payDoc = activeDocType === 'payment' ? (selectedPayment || linkedPayments[0] || null) : null;
+  const payDocAmount = parseFloat(payDoc?.amount ?? payDoc?.amountPaid ?? 0);
+
   const HEADER = {
     order:   { subtitle: 'Purchase Order', title: currentOrder?.orderNo || '—' },
     invoice: { subtitle: 'Invoice', title: invoiceNumStr },
-    payment: { subtitle: 'Payment', title: currentOrder?.paymentNo || currentOrder?.referenceNo || (currentOrder?.orderNo ? 'PAY-' + currentOrder.orderNo.replace(/^PO-/, '') : '—') },
+    // A mixed purchase has one payment per method, but it is one payment document: use the first payment's number.
+    payment: { subtitle: 'Payment', title: payDoc?.referenceNo || currentOrder?.paymentNo || currentOrder?.referenceNo || (currentOrder?.orderNo ? 'PAY-' + currentOrder.orderNo.replace(/^PO-/, '') : '—') },
   };
   const hdr = HEADER[activeDocType] || HEADER.order;
 
-  const handleSwitchDocType = (type) => {
+  const handleSwitchDocType = (type, payment = null) => {
+    setSelectedPayment(type === 'payment' ? payment : null);
     setActiveDocType(type);
     onViewLinked?.(currentOrder, type);
   };
@@ -198,16 +210,32 @@ export default function PurchaseDocumentViewerPopup({
     }
   };
 
-  const rawPayMethod = currentOrder?.paymentMethod || currentOrder?.payment_method || linkedPayments[0]?.paymentMethod || linkedInvoice?.paymentMethod;
-  const isMixed = String(rawPayMethod || '').toUpperCase() === 'MIXED'
+  const rawPayMethod = (payDoc && payDoc.paymentMethod)
+    || currentOrder?.paymentMethod || currentOrder?.payment_method || linkedPayments[0]?.paymentMethod || linkedInvoice?.paymentMethod;
+  // A payment document is for one method; only the order itself is "Mixed".
+  const isMixed = !payDoc && (
+    String(rawPayMethod || '').toUpperCase() === 'MIXED'
     || String(currentOrder?.reference || '').toUpperCase() === 'MIXED'
     || String(currentOrder?.referenceNo || '').toUpperCase() === 'MIXED'
     || (Array.isArray(currentOrder?.paymentSplits) && currentOrder.paymentSplits.length > 0)
-    || (Array.isArray(linkedPayments) && linkedPayments.length > 1);
+    || (Array.isArray(linkedPayments) && linkedPayments.length > 1)
+  );
 
   useEffect(() => {
     const orderId = currentOrder?.id || currentOrder?.orderId;
     if (orderId && isMixed) {
+      // One payment per method: build the split straight from the payments, with their payment numbers.
+      const perMethod = (Array.isArray(linkedPayments) ? linkedPayments : [])
+        .filter(p => String(p.paymentMethod || '').toUpperCase() !== 'MIXED');
+      if (perMethod.length > 0) {
+        setSplits(perMethod.map(p => ({
+          paymentMethod: String(p.paymentMethod || 'Payment').toUpperCase(),
+          amount: parseFloat(p.amount ?? p.amountPaid ?? 0),
+          referenceNo: p.referenceNo || p.paymentNo || ''
+        })));
+        setLoadingSplits(false);
+        return;
+      }
       if (Array.isArray(currentOrder.paymentSplits) && currentOrder.paymentSplits.length > 0) {
         setSplits(currentOrder.paymentSplits.map(s => ({
           paymentMethod: s.paymentMethod || s.payment_method || 'Payment',
@@ -231,13 +259,8 @@ export default function PurchaseDocumentViewerPopup({
               amount: parseFloat(p.amountPaid || p.amount || 0)
             })));
           } else {
-            const total = parseFloat(currentOrder?.grandTotal || currentOrder?.totalAmount || 0);
-            const half = Number((total / 2).toFixed(currencyDecimals));
-            const remaining = Number((total - half).toFixed(currencyDecimals));
-            setSplits([
-              { paymentMethod: 'CASH', amount: half },
-              { paymentMethod: 'ONLINE', amount: remaining }
-            ]);
+            // No stored split: show none rather than inventing an even Cash/Online split.
+            setSplits([]);
           }
         })
         .catch(() => {
@@ -247,13 +270,8 @@ export default function PurchaseDocumentViewerPopup({
               amount: parseFloat(p.amountPaid || p.amount || 0)
             })));
           } else {
-            const total = parseFloat(currentOrder?.grandTotal || currentOrder?.totalAmount || 0);
-            const half = Number((total / 2).toFixed(currencyDecimals));
-            const remaining = Number((total - half).toFixed(currencyDecimals));
-            setSplits([
-              { paymentMethod: 'CASH', amount: half },
-              { paymentMethod: 'ONLINE', amount: remaining }
-            ]);
+            // No stored split: show none rather than inventing an even Cash/Online split.
+            setSplits([]);
           }
         })
         .finally(() => setLoadingSplits(false));
@@ -276,6 +294,7 @@ export default function PurchaseDocumentViewerPopup({
     if (pm === 'UPI') return 'UPI';
     if (pm === 'BANK_TRANSFER' || pm === 'BANK') return 'Bank Transfer';
     if (pm === 'CARD') return 'Card';
+    if (pm === 'ONLINE') return 'Online';
     if (pm === 'CHEQUE') return 'Cheque';
     if (pm === 'MIXED') return 'Mixed';
     return rawPayMethod;
@@ -312,11 +331,12 @@ export default function PurchaseDocumentViewerPopup({
 
           <div className="dv-cell" style={{ position: 'relative' }}>
             <span className="dv-lbl">Payment Method</span>
-            {isMixed ? (
+            {isMixed && activeDocType !== 'payment' ? (
               <div>
                 <button
                   type="button"
                   onClick={() => setShowSplitsToggle(prev => !prev)}
+                  title="Click to view split details"
                   style={{
                     color: '#ea580c',
                     borderBottom: '1px dashed #ea580c',
@@ -471,8 +491,21 @@ export default function PurchaseDocumentViewerPopup({
             <div className="dv-cell">
               <span className="dv-lbl">Payment</span>
               {(() => {
+                // Mixed: one payment per method, so show every payment number (e.g. the Cash and the Online one).
+                const payNos = linkedPayments.map(p => p.referenceNo || p.paymentNo || p.receiptNo).filter(Boolean);
+                if (payNos.length > 1) {
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                      {linkedPayments.filter(p => p.referenceNo || p.paymentNo || p.receiptNo).map((p, i) => (
+                        <button key={p.paymentId || p.referenceNo || i} className="dv-link" onClick={() => handleSwitchDocType('payment', p)}>
+                          {p.referenceNo || p.paymentNo || p.receiptNo}
+                        </button>
+                      ))}
+                    </div>
+                  );
+                }
                 const firstPay = linkedPayments[0];
-                const pNum = currentOrder.paymentNo || currentOrder.payment_no || currentOrder.receiptNo || firstPay?.referenceNo || firstPay?.receiptNo || firstPay?.paymentNo || (isPaid && (currentOrder.orderNo || currentOrder.poNumber) ? 'PAY-' + (currentOrder.orderNo || currentOrder.poNumber).replace(/^PO-/, '') : null);
+                const pNum = firstPay?.referenceNo || firstPay?.receiptNo || firstPay?.paymentNo || currentOrder.paymentNo || currentOrder.payment_no || currentOrder.receiptNo || (isPaid && (currentOrder.orderNo || currentOrder.poNumber) ? 'PAY-' + (currentOrder.orderNo || currentOrder.poNumber).replace(/^PO-/, '') : null);
 
                 if (pNum) {
                   return (
@@ -630,13 +663,13 @@ export default function PurchaseDocumentViewerPopup({
           )}
 
           <div className="dv-totals">
-            {subTotal > 0 && <div className="dv-trow"><span>Subtotal</span><span>{currencySymbol}{fmt(subTotal)}</span></div>}
-            {taxTotal > 0 && <div className="dv-trow"><span>Tax Amount</span><span>{currencySymbol}{fmt(taxTotal)}</span></div>}
-            {discountTotal > 0 && <div className="dv-trow dv-trow-disc"><span>Discount</span><span>−{currencySymbol}{fmt(discountTotal)}</span></div>}
-            {roundOff !== 0 && <div className="dv-trow dv-trow-muted"><span>Round Off</span><span>{roundOff > 0 ? '+' : ''}{currencySymbol}{fmt(roundOff)}</span></div>}
+            {!payDoc && subTotal > 0 && <div className="dv-trow"><span>Subtotal</span><span>{currencySymbol}{fmt(subTotal)}</span></div>}
+            {!payDoc && taxTotal > 0 && <div className="dv-trow"><span>Tax Amount</span><span>{currencySymbol}{fmt(taxTotal)}</span></div>}
+            {!payDoc && discountTotal > 0 && <div className="dv-trow dv-trow-disc"><span>Discount</span><span>−{currencySymbol}{fmt(discountTotal)}</span></div>}
+            {!payDoc && roundOff !== 0 && <div className="dv-trow dv-trow-muted"><span>Round Off</span><span>{roundOff > 0 ? '+' : ''}{currencySymbol}{fmt(roundOff)}</span></div>}
             <div className="dv-trow dv-trow-grand">
               <span>{activeDocType === 'payment' ? 'Amount Paid' : 'Grand Total'}</span>
-              <span>{currencySymbol}{fmt(grandTotal)}</span>
+              <span>{currencySymbol}{fmt(payDoc ? payDocAmount : grandTotal)}</span>
             </div>
           </div>
         </div>

@@ -430,6 +430,7 @@ export default function ProductManagementPopup({
       orgId: p.orgId || p.org_id || null,
       productCode: p.productCode || '',
       taxRate: toNumber(p.taxRate, 0),
+      purchaseTaxRate: p.purchaseTaxRate === null || p.purchaseTaxRate === undefined ? '' : toNumber(p.purchaseTaxRate, 0),
       taxCode: p.taxCode || '',
       mrp: toNumber(p.mrp, 0),
       costPrice: toNumber(p.costPrice, 0),
@@ -705,6 +706,8 @@ export default function ProductManagementPopup({
         costPrice: baseCostPrice,
         mrp: selectedProduct.mrp === '' || selectedProduct.mrp === null || selectedProduct.mrp === undefined || isNaN(selectedProduct.mrp) ? 0 : Number(selectedProduct.mrp),
         taxRate: selectedProduct.taxRate === '' || selectedProduct.taxRate === null || selectedProduct.taxRate === undefined || isNaN(selectedProduct.taxRate) ? 0 : Number(selectedProduct.taxRate),
+        // Purchase tax is independent of sales tax; blank means no purchase tax.
+        purchaseTaxRate: selectedProduct.purchaseTaxRate === '' || selectedProduct.purchaseTaxRate === null || selectedProduct.purchaseTaxRate === undefined || isNaN(selectedProduct.purchaseTaxRate) ? null : Number(selectedProduct.purchaseTaxRate),
         minStockLevel: selectedProduct.minStockLevel === '' || selectedProduct.minStockLevel === null || selectedProduct.minStockLevel === undefined || isNaN(selectedProduct.minStockLevel) ? 0 : Number(selectedProduct.minStockLevel),
         category: selectedProduct.category?.id ? { id: selectedProduct.category.id } : null,
         uom: selectedProduct.uom?.id ? { id: selectedProduct.uom.id } : null,
@@ -1485,9 +1488,13 @@ export default function ProductManagementPopup({
 
              {taxEnabled && (
                 <div className="erp-section" style={{ marginTop: '16px' }}>
-                   <div className="section-title"><FaClock /> Shared Tax Config</div>
+                   <div className="section-title"><FaClock /> {pricingView === 'sales' ? 'Sales' : 'Purchase'} Tax Config</div>
                    <div className="input-row">
-                      <div className="input-group"><label>Tax Rate (%)</label><input type="number" placeholder="0" value={selectedProduct.taxRate === 0 || selectedProduct.taxRate === '' || selectedProduct.taxRate === null || selectedProduct.taxRate === undefined || isNaN(selectedProduct.taxRate) ? '' : selectedProduct.taxRate} onChange={e => setSelectedProduct({...selectedProduct, taxRate: e.target.value === '' ? '' : parseFloat(e.target.value)})} /></div>
+                      {pricingView === 'sales' ? (
+                        <div className="input-group"><label>Sales Tax Rate (%)</label><input type="number" placeholder="0" value={selectedProduct.taxRate === 0 || selectedProduct.taxRate === '' || selectedProduct.taxRate === null || selectedProduct.taxRate === undefined || isNaN(selectedProduct.taxRate) ? '' : selectedProduct.taxRate} onChange={e => setSelectedProduct({...selectedProduct, taxRate: e.target.value === '' ? '' : parseFloat(e.target.value)})} /></div>
+                      ) : (
+                        <div className="input-group"><label>Purchase Tax Rate (%)</label><input type="number" placeholder="0" value={selectedProduct.purchaseTaxRate === '' || selectedProduct.purchaseTaxRate === null || selectedProduct.purchaseTaxRate === undefined || isNaN(selectedProduct.purchaseTaxRate) ? '' : selectedProduct.purchaseTaxRate} onChange={e => setSelectedProduct({...selectedProduct, purchaseTaxRate: e.target.value === '' ? '' : parseFloat(e.target.value)})} /></div>
+                      )}
                       <div className="input-group"><label>HSN / Tax Code</label><input value={selectedProduct.taxCode || ''} onChange={e => setSelectedProduct({...selectedProduct, taxCode: e.target.value})} placeholder={terms.taxCodePlaceholder} /></div>
                    </div>
                 </div>

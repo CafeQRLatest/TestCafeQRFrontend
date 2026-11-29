@@ -453,6 +453,7 @@ function ProductManagementContent() {
       orgId: product.orgId || product.org_id || null,
       productCode: product.productCode || '',
       taxRate: toNumber(product.taxRate, 0),
+      purchaseTaxRate: product.purchaseTaxRate === null || product.purchaseTaxRate === undefined ? '' : toNumber(product.purchaseTaxRate, 0),
       taxCode: product.taxCode || '',
       mrp: toNumber(product.mrp, 0),
       costPrice: toNumber(product.costPrice, 0),
@@ -591,7 +592,7 @@ function ProductManagementContent() {
     setSelectedProduct({
       name: '', description: '', price: 0, isAvailable: true, imageUrl: '',
       productType: 'VEG', isVariant: false, isPackagedGood: false, isIngredient: false, isVariablePrice: false, productCode: '',
-      taxRate: 0, taxCode: '', mrp: 0, costPrice: 0, barcode: '', minStockLevel: 0,
+      taxRate: 0, purchaseTaxRate: '', taxCode: '', mrp: 0, costPrice: 0, barcode: '', minStockLevel: 0,
       kdsStation: '', uom: null, category: categories[0] || null, isActive: true,
       variantMappings: [], variantPricings: [], upsells: [], pricelistProducts: [], recipeLines: []
     });

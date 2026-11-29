@@ -27,6 +27,10 @@ export const isVendorActive = (v) => {
   return !['INACTIVE', 'SUSPENDED', 'N'].includes(status);
 };
 
+/** A product can be purchased only if it, and its category (when it has one), are active. */
+const isPurchasable = (p) =>
+  p.isactive !== 'N' && p.isActive !== false && p.categoryActive !== false && !p.hasIngredients;
+
 const blankPO = () => ({
   orderNo:        '', // Managed by backend DocumentSequenceService
   orderType:      'PURCHASE',
@@ -284,7 +288,7 @@ export function usePurchaseOrders() {
           }
         }
         setProducts(  pR.data.success
-          ? (pR.data.data || []).filter(p => p.isactive !== 'N' && p.isActive !== false && !p.hasIngredients)
+          ? (pR.data.data || []).filter(isPurchasable)
           : []);
 
         if (ptR?.data?.success && ptR.data.data) {
@@ -306,7 +310,7 @@ export function usePurchaseOrders() {
       const params = currentOrgId ? { orgId: currentOrgId } : {};
       const pR = await api.get('/api/v1/products', { params });
       if (pR.data?.success) {
-        setProducts((pR.data.data || []).filter(p => p.isactive !== 'N' && p.isActive !== false && !p.hasIngredients));
+        setProducts((pR.data.data || []).filter(isPurchasable));
       }
     } catch { /* silent */ }
   }, [orgId]);
@@ -352,7 +356,7 @@ export function usePurchaseOrders() {
       uomPrecision:   uomPrecisionOf(product),
       quantity:       formatQty(1, uomPrecisionOf(product)),
       unitPrice:      initialUnitPrice,
-      taxRate:        product.taxRate || 0,
+      taxRate:        product.purchaseTaxRate || 0, // purchase tax only; never the sales tax
       discountAmount: 0,
       taxAmount:      0,
       lineTotal:      initialUnitPrice,
