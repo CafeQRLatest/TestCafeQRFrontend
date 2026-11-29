@@ -508,13 +508,13 @@ export default function useCreditSettlements() {
       setPaymentAmount('');
       setManualAllocations([]);
 
-      // Force reload orders + payments from backend to confirm truth
+      // Confirm truth from the backend in parallel and without the full-page spinner,
+      // so the ledger stays on screen while balances refresh.
       await Promise.all([
         loadCustomerOrders(paidCustomer, true),
         loadCustomerPayments(paidCustomer, true),
+        loadData({ silent: true }),
       ]);
-      // Then full data refresh for balance sync
-      await loadData();
     } catch (error) {
       notify('error', error.response?.data?.message || 'Payment recording failed');
     }
@@ -782,14 +782,16 @@ export default function useCreditSettlements() {
       setVendorPaymentAmount('');
       setVendorPaymentNotes('');
       setVendorManualAllocations([]);
-      // Reload fresh data from backend (vendor balance, orders, payments all recalculated)
-      await loadData();
-      if (expandedVendor?.id) {
-        await Promise.all([
-          loadVendorOrders({ id: expandedVendor.id }, true),
-          loadVendorPayments({ id: expandedVendor.id }, true),
-        ]);
-      }
+      // Reload fresh data (vendor balance, orders, payments) in parallel, without the full-page spinner
+      await Promise.all([
+        loadData({ silent: true }),
+        ...(expandedVendor?.id
+          ? [
+              loadVendorOrders({ id: expandedVendor.id }, true),
+              loadVendorPayments({ id: expandedVendor.id }, true),
+            ]
+          : []),
+      ]);
     } catch (error) {
       notify('error', error.response?.data?.message || 'Vendor settlement failed');
     } finally {
