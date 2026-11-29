@@ -1,3 +1,4 @@
+import { saveCsvText } from '../../utils/fileExport';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Head from 'next/head';
 import Cookies from 'js-cookie';
@@ -217,13 +218,7 @@ function CashDrawerHistoryContent() {
             r.policyViolation ? (VIOLATION_LABELS[r.policyViolation] || r.policyViolation) : '',
           ].map(csvCell).join(',')));
       }
-      const blob = new Blob([`﻿${lines.join('\n')}`], { type: 'text/csv;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `cash-drawer-${view === 'users' ? 'per-user' : 'opens'}_${(filters.from || '').slice(0, 10)}_${(filters.to || '').slice(0, 10)}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
+      await saveCsvText(lines.join('\n'), `cash-drawer-${view === 'users' ? 'per-user' : 'opens'}_${(filters.from || '').slice(0, 10)}_${(filters.to || '').slice(0, 10)}.csv`);
     } catch (e) {
       setError(e?.response?.data?.message || e.message || 'Export failed');
     } finally {

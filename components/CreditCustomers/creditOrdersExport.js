@@ -1,3 +1,4 @@
+import { saveWorkbook } from '../../utils/fileExport';
 import { loadCurrencyDecimals } from '../../utils/currencyDecimals';
 import { formatTzDate } from '../../utils/timezoneUtils';
 import { ROBOTO_REGULAR_BASE64, ROBOTO_BOLD_BASE64 } from '../../utils/customFonts';
@@ -84,7 +85,7 @@ export async function exportCreditOrdersToExcel({
     const today = new Date().toISOString().slice(0, 10);
     const filename = `credit_orders_${safeName}_${today}.xlsx`;
 
-    XLSX.writeFile(wb, filename);
+    await saveWorkbook(XLSX, wb, filename);
     if (notify) notify('success', 'Credit orders exported to Excel');
   } catch (error) {
     console.error('Failed to export credit orders to Excel:', error);

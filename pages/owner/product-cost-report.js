@@ -1,3 +1,4 @@
+import { saveCsvText } from '../../utils/fileExport';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/router';
 import Cookies from 'js-cookie';
@@ -286,13 +287,8 @@ function ProductCostReportContent() {
       ...(hasVariants ? [r.variantName || (r.variantId ? 'Variant' : 'Base')] : []),
       r.quantityChange, r.balanceAfter, r.unitCost, r.totalCost, r.costBefore ?? '', r.costAfter ?? '',
     ].map(esc).join(','));
-    const blob = new Blob([[head.map(esc).join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `product-cost_${(selectedProduct?.name || 'product').replace(/[^a-z0-9]+/gi, '-')}_${dateFrom.slice(0, 10)}_${dateTo.slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    saveCsvText([head.map(esc).join(','), ...lines].join('\n'), `product-cost_${(selectedProduct?.name || 'product').replace(/[^a-z0-9]+/gi, '-')}_${dateFrom.slice(0, 10)}_${dateTo.slice(0, 10)}.csv`)
+      .catch((e) => console.error('CSV export failed:', e));
   };
 
   return (

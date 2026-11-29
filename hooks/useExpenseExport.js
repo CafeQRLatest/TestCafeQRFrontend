@@ -1,3 +1,4 @@
+import { saveCsvText, saveWorkbook } from '../utils/fileExport';
 import { useCallback } from 'react';
 import { formatTzDate } from '../utils/timezoneUtils';
 
@@ -17,21 +18,15 @@ export function useExpenseExport({ categories = [], timezone } = {}) {
       const desc = (r.description || '').replace(/"/g, '""');
       return `"${date}",${r.referenceNumber || ''},"${cat?.name || r.categoryName || ''}","${desc}",${r.paymentMethod},${r.amount}`;
     });
-    const blob = new Blob([[headers, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `expenses_${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url); // prevent browser memory leak
+    saveCsvText([headers, ...rows].join('\n'), `expenses_${new Date().toISOString().slice(0, 10)}.csv`)
+      .catch((e) => console.error('CSV export failed:', e));
   }, [categories, timezone]);
 
   const exportToExcel = useCallback(async (data = []) => {
     if (!data.length) return;
     try {
-      const { utils, writeFile } = await import('xlsx');
+      const XLSX = await import('xlsx');
+      const { utils } = XLSX;
       const rows = data.map(r => {
         const cat = categories.find(c => String(c.id) === String(r.categoryId));
         return {
@@ -45,7 +40,7 @@ export function useExpenseExport({ categories = [], timezone } = {}) {
       });
       const wb = utils.book_new();
       utils.book_append_sheet(wb, utils.json_to_sheet(rows), 'Expenses');
-      writeFile(wb, `expenses_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      await saveWorkbook(XLSX, wb, `expenses_${new Date().toISOString().slice(0, 10)}.xlsx`);
     } catch (e) {
       console.error('Excel export failed:', e);
     }
