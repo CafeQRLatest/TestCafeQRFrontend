@@ -1,3 +1,4 @@
+import { saveCsvText } from '../../utils/fileExport'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import Head from 'next/head'
 import axios from 'axios'
@@ -648,11 +649,8 @@ function exportToCSV(clients) {
     c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-IN') : '',
   ])
   const csv = [headers, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n')
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url; a.download = `clients-${new Date().toISOString().slice(0, 10)}.csv`; a.click()
-  URL.revokeObjectURL(url)
+  saveCsvText(csv, `clients-${new Date().toISOString().slice(0, 10)}.csv`)
+    .catch((e) => console.error('CSV export failed:', e))
 }
 
 // ─── PDF Export ──────────────────────────────────────────────────────────────
