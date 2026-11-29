@@ -11,6 +11,7 @@ export default function CafeQRPopup({
   saveLabel = 'Save', 
   cancelLabel = 'Cancel', 
   isSaving = false, 
+  saveDisabled = false,
   children,
   maxWidth = '650px',
   icon: Icon,
@@ -66,7 +67,7 @@ export default function CafeQRPopup({
               <button 
                 className="popup-btn-primary" 
                 onClick={onSave} 
-                disabled={isSaving}
+                disabled={isSaving || saveDisabled}
               >
                 {isSaving ? 'Processing...' : saveLabel}
               </button>

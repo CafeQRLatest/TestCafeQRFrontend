@@ -7,6 +7,9 @@ import CafeQRPopup from './CafeQRPopup';
 import api from '../utils/api';
 import { printBarcodeLabel } from '../utils/barcodeLabelPrint';
 import { getProductFormTerms, showsDietInfo } from '../utils/businessTerms';
+import { getChannelOptions, isFilterableChannel } from '../utils/productChannels';
+import { getCachedConfig } from '../utils/moduleVisibility';
+import ProductChannelSelector from './ProductChannelSelector';
 import { 
   FaBoxOpen, FaUtensils, FaCheckCircle, 
   FaTimes, FaCamera, FaLayerGroup, FaClock,
@@ -420,6 +423,7 @@ export default function ProductManagementPopup({
       price: toNumber(p.price ?? p.salePrice, 0),
       isAvailable: toBoolean(p.isAvailable ?? p.available, true),
       isDeliveryVisible: toBoolean(p.isDeliveryVisible ?? true, true),
+      hiddenChannels: Array.isArray(p.hiddenChannels) ? p.hiddenChannels.filter(isFilterableChannel) : [],
       imageUrl: p.imageUrl || '',
       productType: p.productType || 'VEG',
       isVariant: toBoolean(p.isVariant || hasVariants, false),
@@ -465,7 +469,13 @@ export default function ProductManagementPopup({
       .catch(() => { if (!cancelled) setStockCost(null); });
     return () => { cancelled = true; };
   }, [selectedProduct?.id]);
-  const [loadingDetails, setLoadingDetails] = useState(false);
+  // Existing products must load their full details before Save: the summary they open
+  // from (e.g. a POS grid item) lacks fields such as hiddenChannels, and saving it would
+  // overwrite the stored values.
+  const [loadingDetails, setLoadingDetails] = useState(Boolean(initialProduct?.id));
+  const [detailsError, setDetailsError] = useState(false);
+  const [detailsReloadKey, setDetailsReloadKey] = useState(0);
+  const detailsBlockSave = Boolean(initialProduct?.id) && (loadingDetails || detailsError);
 
   const isClientLevel = Boolean(
     selectedProduct?.isClientWise ||
@@ -476,6 +486,11 @@ export default function ProductManagementPopup({
   // Branch users cannot edit existing client-level products. Super Admin can edit any product.
   const canEdit = isSuperAdmin || !selectedProduct?.id || !isClientLevel;
   const viewOnly = !canEdit ? true : rawViewOnly;
+
+  // "Available on" selector: channels allowed by client config; hidden for ingredients or when no channel is configured.
+  const channelOptions = getChannelOptions(config || (typeof window !== 'undefined' ? getCachedConfig() : null));
+  const isIngredientProduct = Boolean(selectedProduct.isIngredient) || selectedProduct.productType === 'INGREDIENT';
+  const showChannelSelector = !isIngredientProduct && channelOptions.length > 0;
 
   // Sync prop changes from parent immediately
   useEffect(() => {
@@ -498,40 +513,47 @@ export default function ProductManagementPopup({
 
     let isMounted = true;
     setLoadingDetails(true);
+    setDetailsError(false);
 
     api.get(`/api/v1/products/${initialProduct.id}`)
       .then(resp => {
-        if (isMounted && resp.data?.success && resp.data?.data) {
-          const detail = resp.data.data;
-
-          // Ensure any variant groups associated with this product are present in variantGroups state with options
-          if (Array.isArray(detail.variantMappings)) {
-            setVariantGroups(prev => {
-              const map = new Map(prev.map(g => [String(g.id), g]));
-              detail.variantMappings.forEach(m => {
-                if (m.variantGroup?.id) {
-                  const existing = map.get(String(m.variantGroup.id));
-                  if (!existing || (!existing.options?.length && m.variantGroup.options?.length)) {
-                    map.set(String(m.variantGroup.id), m.variantGroup);
-                  }
-                }
-              });
-              return Array.from(map.values());
-            });
-          }
-
-          setSelectedProduct(normalizeProductForDrawer(detail));
+        if (!isMounted) return;
+        if (!(resp.data?.success && resp.data?.data)) {
+          throw new Error(resp.data?.message || 'Product details unavailable');
         }
+        const detail = resp.data.data;
+
+        // Ensure any variant groups associated with this product are present in variantGroups state with options
+        if (Array.isArray(detail.variantMappings)) {
+          setVariantGroups(prev => {
+            const map = new Map(prev.map(g => [String(g.id), g]));
+            detail.variantMappings.forEach(m => {
+              if (m.variantGroup?.id) {
+                const existing = map.get(String(m.variantGroup.id));
+                if (!existing || (!existing.options?.length && m.variantGroup.options?.length)) {
+                  map.set(String(m.variantGroup.id), m.variantGroup);
+                }
+              }
+            });
+            return Array.from(map.values());
+          });
+        }
+
+        setSelectedProduct(normalizeProductForDrawer(detail));
       })
       .catch(err => {
         console.error('Failed to load complete product details in popup:', err);
+        if (isMounted) {
+          setDetailsError(true);
+          notify('error', 'Could not load product details. Retry before saving.');
+        }
       })
       .finally(() => {
         if (isMounted) setLoadingDetails(false);
       });
 
     return () => { isMounted = false; };
-  }, [initialProduct?.id]);
+  }, [initialProduct?.id, detailsReloadKey]);
 
   // Compute ingredient suggestions combining loaded catalog and live server search results
   // STRICT REQUIREMENT: Only products marked as ingredients are loaded/suggested in inventory recipes
@@ -591,6 +613,13 @@ export default function ProductManagementPopup({
 
   const handleSaveProduct = async (e) => {
     if (e) e.preventDefault();
+
+    if (detailsBlockSave) {
+      notify('error', loadingDetails
+        ? 'Product details are still loading. Please wait.'
+        : 'Could not load product details. Retry before saving.');
+      return;
+    }
 
     if (selectedProduct.id && isClientLevel && !isSuperAdmin) {
       notify('error', 'Access denied: Client-level products cannot be modified by branch users');
@@ -694,7 +723,8 @@ export default function ProductManagementPopup({
         kdsStation: selectedProduct.kdsStation || '',
         productType: selectedProduct.productType || 'VEG',
         isAvailable: selectedProduct.isAvailable !== false,
-        isDeliveryVisible: selectedProduct.isDeliveryVisible !== false,
+        hiddenChannels: (selectedProduct.hiddenChannels || []).filter(isFilterableChannel),
+        isDeliveryVisible: !(selectedProduct.hiddenChannels || []).includes('DELIVERY'),
         isActive: selectedProduct.isActive !== false,
         isVariant: hasVariants || Boolean(selectedProduct.isVariant),
         isPackagedGood: Boolean(selectedProduct.isPackagedGood),
@@ -767,10 +797,19 @@ export default function ProductManagementPopup({
       title={viewOnly ? 'Product Details' : (selectedProduct.id ? 'Edit Product' : 'New Product')}
       onClose={onClose}
       onSave={viewOnly ? null : handleSaveProduct}
-      saveLabel={selectedProduct.id ? 'Update Product' : 'Create Product'}
+      saveLabel={loadingDetails && initialProduct?.id ? 'Loading details...' : (selectedProduct.id ? 'Update Product' : 'Create Product')}
       isSaving={saving}
+      saveDisabled={detailsBlockSave}
       icon={FaBoxOpen}
     >
+      {detailsError && !viewOnly && (
+        <div role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '10px 12px', marginBottom: '12px', borderRadius: '8px', background: '#fef2f2', color: '#b91c1c', fontSize: '13px', fontWeight: 600 }}>
+          <span>Could not load product details. Saving is disabled until they load.</span>
+          <button type="button" className="popup-btn-secondary" onClick={() => setDetailsReloadKey(k => k + 1)}>
+            Retry
+          </button>
+        </div>
+      )}
       <div className="drawer-tabs">
          <button type="button" className={`drawer-tab ${formTab === 'basic' ? 'active' : ''}`} onClick={() => setFormTab('basic')}>
             <FaBoxOpen />
@@ -1005,12 +1044,16 @@ export default function ProductManagementPopup({
                       <div className="switch-knob"></div>
                     </div>
                  </div>
-                 <div className="control-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '160px' }}>
-                    <label style={{ margin: 0, whiteSpace: 'nowrap' }}>Show in Delivery Website</label>
-                    <div className={`erp-switch ${selectedProduct.isDeliveryVisible ? 'active' : ''}`} onClick={() => !viewOnly && setSelectedProduct({...selectedProduct, isDeliveryVisible: !selectedProduct.isDeliveryVisible})}>
-                      <div className="switch-knob"></div>
-                    </div>
-                 </div>
+                 {showChannelSelector && (
+                   <div className="channel-wrap">
+                     <ProductChannelSelector
+                       options={channelOptions}
+                       hiddenChannels={selectedProduct.hiddenChannels || []}
+                       onChange={(next) => setSelectedProduct({ ...selectedProduct, hiddenChannels: next })}
+                       disabled={viewOnly}
+                     />
+                   </div>
+                 )}
                  <div className="control-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '170px' }}>
                     <label style={{ margin: 0, whiteSpace: 'nowrap' }} title="Make this product visible and available across all branches under your client account">Client-Wise (All Branches)</label>
                     <div 
@@ -1983,6 +2026,17 @@ export default function ProductManagementPopup({
         .erp-switch.active { background: #FF7A00; }
         .switch-knob { width: 13px; height: 13px; background: white; border-radius: 50%; position: absolute; top: 2.5px; left: 2.5px; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
         .erp-switch.active .switch-knob { left: calc(100% - 15.5px); }
+
+        /* ProductChannelSelector is a separate component, so styled-jsx scoping does not reach its markup: style it through :global under this wrapper. */
+        .channel-wrap { flex: 1 1 100%; margin-top: 6px; padding: 6px 10px; background: #fcfdfe; border: 1px solid #f1f5f9; border-radius: 8px; }
+        .channel-wrap :global(.channel-availability > label) { font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; }
+        .channel-wrap :global(.control-row) { display: flex; align-items: center; gap: 8px; }
+        .channel-wrap :global(.control-row label) { font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; margin: 0; }
+        .channel-wrap :global(.erp-switch) { width: 34px; height: 18px; background: #cbd5e1; border-radius: 100px; position: relative; cursor: pointer; transition: all 0.3s; }
+        .channel-wrap :global(.erp-switch.active) { background: #FF7A00; }
+        .channel-wrap :global(.erp-switch.disabled) { opacity: 0.6; cursor: not-allowed; }
+        .channel-wrap :global(.switch-knob) { width: 13px; height: 13px; background: white; border-radius: 50%; position: absolute; top: 2.5px; left: 2.5px; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+        .channel-wrap :global(.erp-switch.active .switch-knob) { left: calc(100% - 15.5px); }
 
         .erp-btn { padding: 6px 12px; border-radius: 7px; font-weight: 600; font-size: 12px; border: none; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s; }
         .erp-btn.primary { background: #FF7A00; color: white; box-shadow: 0 2px 4px rgba(255, 122, 0, 0.2); }

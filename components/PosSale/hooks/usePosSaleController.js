@@ -10,7 +10,7 @@ import {
 } from '../../../utils/moduleVisibility';
 
 // ── V2: Use the new single-call bootstrap ──
-import usePosSaleBootstrap from './usePosSaleBootstrap';
+import usePosSaleBootstrap, { mergeSavedProduct, filterProductsForChannel } from './usePosSaleBootstrap';
 
 // ── Reuse existing CounterSale hooks ──
 import useCart from '../../CounterSale/hooks/useCart';
@@ -24,6 +24,21 @@ import { saveCustomer, createSaleOrder } from '../services/posSaleApi';
 import { cartKeyFor, withoutDiscounts } from '../../CounterSale/domain/cart';
 import { extractUniqueCategories } from '../../CounterSale/domain/products';
 import { keepCategoryOrder } from '../../CounterSale/domain/categoryOrder';
+import { getPosChannel } from '../../../utils/productChannels';
+
+/**
+ * Product channel for the POS sale screen. The COUNTER pseudo-table is TAKEAWAY unless it
+ * is a delivery, matching CounterSale and the server. Before the router is ready (and with
+ * no table) the mode is unknown: the flags stay undefined so getPosChannel falls back to
+ * TAKEAWAY instead of flashing the dine-in list.
+ */
+export function resolvePosSaleChannel({ initialTable, router }) {
+  const isTakeawayOrder = initialTable?.orderType === 'TAKEAWAY' || router?.query?.mode === 'TAKEAWAY';
+  const isDeliveryOrder = initialTable?.orderType === 'DELIVERY' || router?.query?.mode === 'DELIVERY';
+  const isCounter = initialTable?.tableNumber === 'COUNTER';
+  const modeKnown = Boolean(initialTable) || router?.isReady !== false;
+  return getPosChannel(modeKnown ? { isTakeawayOrder, isDeliveryOrder, isCounter } : {});
+}
 
 /**
  * POS Sale V2 Controller Hook
@@ -61,7 +76,7 @@ export default function usePosSaleController({
   });
 
   const {
-    products,
+    products: bootstrapProducts,
     config,
     allCustomers,
     setAllCustomers,
@@ -110,6 +125,19 @@ export default function usePosSaleController({
     setItemDescription,
   } = cartHook;
 
+  // Order mode flags
+  const isTakeawayOrder = initialTable?.orderType === 'TAKEAWAY' || router?.query?.mode === 'TAKEAWAY';
+  const isDeliveryOrder = initialTable?.orderType === 'DELIVERY' || router?.query?.mode === 'DELIVERY';
+  // Product channel this screen sells on (see resolvePosSaleChannel).
+  const posChannel = resolvePosSaleChannel({ initialTable, router });
+
+  // Bootstrap products are the full (TAKEAWAY) list, cached in session RAM + IndexedDB; every item
+  // carries hiddenChannels, so TABLE/DELIVERY grids are filtered locally with no extra request.
+  const products = useMemo(
+    () => filterProductsForChannel(bootstrapProducts, posChannel),
+    [bootstrapProducts, posChannel]
+  );
+
   // 3. In-Memory Product Catalog Filtering & Pagination (V2)
   const catalogHook = usePosProductCatalog({
     initialProducts: products,
@@ -134,6 +162,11 @@ export default function usePosSaleController({
     addFromStandardSearch,
     PRODUCT_PAGE_SIZE
   } = catalogHook;
+
+  // A different channel means a different product list: restart from the first page.
+  useEffect(() => {
+    setProductPage(0);
+  }, [posChannel, setProductPage]);
 
   // 4. Customer & Credit Picker (V2 On-Demand Fast Search)
   const customerHook = usePosCustomerSelection({
@@ -229,8 +262,6 @@ export default function usePosSaleController({
     }
   }, [config]);
 
-  const isTakeawayOrder = initialTable?.orderType === 'TAKEAWAY' || router?.query?.mode === 'TAKEAWAY';
-  const isDeliveryOrder = initialTable?.orderType === 'DELIVERY' || router?.query?.mode === 'DELIVERY';
   const isDineInOrder = !isTakeawayOrder && !isDeliveryOrder;
 
   const hideKitchenForTakeaway = isTakeawayOrder && (config?.takeawayHideKitchenMode === true || config?.pm_takeaway_hide_kitchen === true);
@@ -548,15 +579,8 @@ export default function usePosSaleController({
         const newPrice = Number(updatedProduct.price || 0);
 
         bootstrap.setProducts(prevProducts => {
-          const list = Array.isArray(prevProducts) ? prevProducts : [];
-          const exists = list.some(p => String(p.id) === updatedProductId);
-          const nextList = exists
-            ? list.map(p => String(p.id) === updatedProductId ? { ...p, ...updatedProduct } : p)
-            : [...list, updatedProduct];
-
-          const sorted = nextList.sort((a, b) =>
-            String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' })
-          );
+          // Bootstrap list = full TAKEAWAY list; the channel filter drops a product just hidden here.
+          const sorted = mergeSavedProduct(prevProducts, updatedProduct);
           const catName = updatedProduct.categoryName || updatedProduct.category?.name;
           const catId = updatedProduct.categoryId || updatedProduct.category?.id;
           if (catName) {
@@ -660,6 +684,7 @@ export default function usePosSaleController({
   return {
     bootstrap: {
       products,
+      posChannel,
       categories,
       categoryBeans,
       tables,

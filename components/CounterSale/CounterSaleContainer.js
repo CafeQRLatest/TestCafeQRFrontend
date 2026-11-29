@@ -41,6 +41,7 @@ export default function CounterSaleContainer(props) {
 
   useBarcodeScanner({
     products: bootstrap.products,
+    channel: bootstrap.posChannel,
     addToCart: cart.addToCart,
     notify: ui.notify,
     search: catalog.search,
@@ -140,6 +141,7 @@ export default function CounterSaleContainer(props) {
         {cart.variantProduct && (
           <VariantSelector
             product={cart.variantProduct}
+            channel={bootstrap.posChannel}
             onClose={() => cart.setVariantProduct(null)}
             onSelect={cart.addVariantToCart}
             quantityMode
