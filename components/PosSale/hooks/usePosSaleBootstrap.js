@@ -4,7 +4,7 @@ import httpApi from '../../../utils/api';
 import { extractUniqueCategories } from '../../CounterSale/domain/products';
 import { keepCategoryOrder } from '../../CounterSale/domain/categoryOrder';
 import { getPosCachedBootstrap, savePosCachedBootstrap } from '../services/posIndexedDb';
-import { isProductVisibleOnChannel } from '../../../utils/productChannels';
+import { isFilterableChannel, isProductVisibleOnChannel } from '../../../utils/productChannels';
 
 // Organization-scoped cache to persist bootstrap across mounts (session RAM)
 const sessionBootstrapCache = new Map();
@@ -40,9 +40,10 @@ export function sortProducts(products) {
 }
 
 /**
- * Merges a just-saved product into the bootstrap product list, which is always the
- * TAKEAWAY list. A product now hidden on TAKEAWAY is removed (or not added); otherwise
- * it is updated in place or appended, and the list keeps grid order.
+ * Merges a just-saved product into the bootstrap product list, which is always the full
+ * TAKEAWAY list (takeaway is never filtered). The product is updated in place (including
+ * its hiddenChannels) or appended, and the list keeps grid order. Per-channel hiding is
+ * applied afterwards by filterProductsForChannel.
  */
 export function mergeSavedProduct(products, savedProduct) {
   const list = Array.isArray(products) ? products : [];
@@ -55,6 +56,18 @@ export function mergeSavedProduct(products, savedProduct) {
     ? list.map(p => String(p.id) === savedId ? { ...p, ...savedProduct } : p)
     : [...list, savedProduct];
   return sortProducts(nextList);
+}
+
+/**
+ * Product grid list for a channel, derived from the cached bootstrap (TAKEAWAY) list via
+ * each item's hiddenChannels, so TABLE/DELIVERY need no extra request and work from the
+ * cached catalog. TAKEAWAY returns the list itself; items without hiddenChannels (cached
+ * before the field existed) count as visible.
+ */
+export function filterProductsForChannel(products, channel) {
+  if (!Array.isArray(products)) return [];
+  if (!isFilterableChannel(channel)) return products;
+  return products.filter(p => isProductVisibleOnChannel(p, channel));
 }
 
 /**

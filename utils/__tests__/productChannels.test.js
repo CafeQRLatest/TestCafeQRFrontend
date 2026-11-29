@@ -32,6 +32,11 @@ describe('isProductVisibleOnChannel', () => {
     expect(isProductVisibleOnChannel(p, 'TAKEAWAY')).toBe(true);
   });
 
+  it('ignores a hidden TAKEAWAY: takeaway is never filterable', () => {
+    expect(isProductVisibleOnChannel({ hiddenChannels: ['TAKEAWAY'] }, 'TAKEAWAY')).toBe(true);
+    expect(isProductVisibleOnChannel({ hiddenChannels: ['TAKEAWAY', 'TABLE'] }, 'TABLE')).toBe(false);
+  });
+
   it('treats missing hiddenChannels as visible everywhere', () => {
     expect(isProductVisibleOnChannel({ id: 1 }, 'TABLE')).toBe(true);
     expect(isProductVisibleOnChannel({ id: 1, hiddenChannels: null }, 'DELIVERY')).toBe(true);
@@ -43,22 +48,22 @@ describe('isProductVisibleOnChannel', () => {
 });
 
 describe('getChannelOptions', () => {
-  it('returns only Takeaway for an empty config', () => {
-    expect(getChannelOptions({})).toEqual([{ key: 'TAKEAWAY', label: 'Takeaway' }]);
-    expect(getChannelOptions(null)).toEqual([{ key: 'TAKEAWAY', label: 'Takeaway' }]);
+  it('returns no options for an empty or missing config', () => {
+    expect(getChannelOptions({})).toEqual([]);
+    expect(getChannelOptions(null)).toEqual([]);
   });
 
-  it('returns all four in fixed order when every flag is on', () => {
+  it('returns Delivery, QR Scan and Ordering in fixed order when every flag is on, never Takeaway', () => {
     const opts = getChannelOptions({ onlineDeliveryEnabled: true, qrOrderingEnabled: true, tableManagementEnabled: true });
     expect(opts).toEqual([
       { key: 'DELIVERY', label: 'Delivery' },
       { key: 'QR_SCAN', label: 'QR Scan' },
-      { key: 'TABLE', label: 'Table Ordering' },
-      { key: 'TAKEAWAY', label: 'Takeaway' },
+      { key: 'TABLE', label: 'Ordering' },
     ]);
+    expect(opts.map(o => o.key)).not.toContain('TAKEAWAY');
   });
 
-  it('returns QR Scan and Takeaway when only qrOrderingEnabled is on', () => {
-    expect(getChannelOptions({ qrOrderingEnabled: true }).map(o => o.key)).toEqual(['QR_SCAN', 'TAKEAWAY']);
+  it('returns only QR Scan when only qrOrderingEnabled is on', () => {
+    expect(getChannelOptions({ qrOrderingEnabled: true }).map(o => o.key)).toEqual(['QR_SCAN']);
   });
 });

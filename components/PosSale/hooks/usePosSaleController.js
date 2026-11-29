@@ -10,7 +10,7 @@ import {
 } from '../../../utils/moduleVisibility';
 
 // ── V2: Use the new single-call bootstrap ──
-import usePosSaleBootstrap, { mergeSavedProduct } from './usePosSaleBootstrap';
+import usePosSaleBootstrap, { mergeSavedProduct, filterProductsForChannel } from './usePosSaleBootstrap';
 
 // ── Reuse existing CounterSale hooks ──
 import useCart from '../../CounterSale/hooks/useCart';
@@ -25,7 +25,6 @@ import { cartKeyFor, withoutDiscounts } from '../../CounterSale/domain/cart';
 import { extractUniqueCategories } from '../../CounterSale/domain/products';
 import { keepCategoryOrder } from '../../CounterSale/domain/categoryOrder';
 import { getPosChannel } from '../../../utils/productChannels';
-import usePosChannelProducts from './usePosChannelProducts';
 
 /**
  * Product channel for the POS sale screen. The COUNTER pseudo-table is TAKEAWAY unless it
@@ -132,11 +131,12 @@ export default function usePosSaleController({
   // Product channel this screen sells on (see resolvePosSaleChannel).
   const posChannel = resolvePosSaleChannel({ initialTable, router });
 
-  // Bootstrap products are always the TAKEAWAY list; other channels are fetched and refetched on switch.
-  const { products, loading: channelProductsLoading, refetch: refetchChannelProducts } = usePosChannelProducts({
-    channel: posChannel,
-    bootstrapProducts
-  });
+  // Bootstrap products are the full (TAKEAWAY) list, cached in session RAM + IndexedDB; every item
+  // carries hiddenChannels, so TABLE/DELIVERY grids are filtered locally with no extra request.
+  const products = useMemo(
+    () => filterProductsForChannel(bootstrapProducts, posChannel),
+    [bootstrapProducts, posChannel]
+  );
 
   // 3. In-Memory Product Catalog Filtering & Pagination (V2)
   const catalogHook = usePosProductCatalog({
@@ -579,7 +579,7 @@ export default function usePosSaleController({
         const newPrice = Number(updatedProduct.price || 0);
 
         bootstrap.setProducts(prevProducts => {
-          // Bootstrap list = TAKEAWAY list: a product just hidden on TAKEAWAY leaves it.
+          // Bootstrap list = full TAKEAWAY list; the channel filter drops a product just hidden here.
           const sorted = mergeSavedProduct(prevProducts, updatedProduct);
           const catName = updatedProduct.categoryName || updatedProduct.category?.name;
           const catId = updatedProduct.categoryId || updatedProduct.category?.id;
@@ -609,8 +609,6 @@ export default function usePosSaleController({
           }
           return sorted;
         });
-
-        refetchChannelProducts();
 
         setCart(prevCart => prevCart.map(item => {
           if (String(item.productId || item.id) === updatedProductId) {
@@ -650,7 +648,6 @@ export default function usePosSaleController({
         String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' })
       );
       bootstrap.setProducts(sortedProducts);
-      refetchChannelProducts();
       
       if (freshBootstrap.categories && freshBootstrap.categories.length > 0) {
         // Server already ordered these per the category sort mode - keep that order.
@@ -664,7 +661,7 @@ export default function usePosSaleController({
     } catch (err) {
       console.warn("Failed to refresh product list:", err);
     }
-  }, [bootstrap, setCart, refetchChannelProducts]);
+  }, [bootstrap, setCart]);
 
   const startNewProductForPopup = useCallback((initialData = null) => {
     const isEvent = Boolean(initialData && (initialData.nativeEvent || initialData.target || typeof initialData.stopPropagation === 'function' || initialData._reactName));
@@ -714,7 +711,7 @@ export default function usePosSaleController({
       addFromStandardSearch: (p, ref) => addFromStandardSearch(p, addToCart, ref),
       PRODUCT_PAGE_SIZE,
       hasMore: catalogHook.hasMore,
-      loadingProducts: catalogHook.loadingProducts || channelProductsLoading,
+      loadingProducts: catalogHook.loadingProducts,
       loadingMore: catalogHook.loadingMore,
       onNextPage: catalogHook.onNextPage,
       onPrevPage: catalogHook.onPrevPage,

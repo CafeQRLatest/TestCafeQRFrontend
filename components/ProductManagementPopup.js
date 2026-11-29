@@ -7,7 +7,7 @@ import CafeQRPopup from './CafeQRPopup';
 import api from '../utils/api';
 import { printBarcodeLabel } from '../utils/barcodeLabelPrint';
 import { getProductFormTerms, showsDietInfo } from '../utils/businessTerms';
-import { getChannelOptions } from '../utils/productChannels';
+import { getChannelOptions, isFilterableChannel } from '../utils/productChannels';
 import { getCachedConfig } from '../utils/moduleVisibility';
 import ProductChannelSelector from './ProductChannelSelector';
 import { 
@@ -423,7 +423,7 @@ export default function ProductManagementPopup({
       price: toNumber(p.price ?? p.salePrice, 0),
       isAvailable: toBoolean(p.isAvailable ?? p.available, true),
       isDeliveryVisible: toBoolean(p.isDeliveryVisible ?? true, true),
-      hiddenChannels: Array.isArray(p.hiddenChannels) ? p.hiddenChannels : [],
+      hiddenChannels: Array.isArray(p.hiddenChannels) ? p.hiddenChannels.filter(isFilterableChannel) : [],
       imageUrl: p.imageUrl || '',
       productType: p.productType || 'VEG',
       isVariant: toBoolean(p.isVariant || hasVariants, false),
@@ -486,10 +486,10 @@ export default function ProductManagementPopup({
   const canEdit = isSuperAdmin || !selectedProduct?.id || !isClientLevel;
   const viewOnly = !canEdit ? true : rawViewOnly;
 
-  // "Available on" selector: channels allowed by client config; hidden for ingredients or when only Takeaway remains.
+  // "Available on" selector: channels allowed by client config; hidden for ingredients or when no channel is configured.
   const channelOptions = getChannelOptions(config || (typeof window !== 'undefined' ? getCachedConfig() : null));
   const isIngredientProduct = Boolean(selectedProduct.isIngredient) || selectedProduct.productType === 'INGREDIENT';
-  const showChannelSelector = !isIngredientProduct && channelOptions.length > 1;
+  const showChannelSelector = !isIngredientProduct && channelOptions.length > 0;
 
   // Sync prop changes from parent immediately
   useEffect(() => {
@@ -722,7 +722,7 @@ export default function ProductManagementPopup({
         kdsStation: selectedProduct.kdsStation || '',
         productType: selectedProduct.productType || 'VEG',
         isAvailable: selectedProduct.isAvailable !== false,
-        hiddenChannels: selectedProduct.hiddenChannels || [],
+        hiddenChannels: (selectedProduct.hiddenChannels || []).filter(isFilterableChannel),
         isDeliveryVisible: !(selectedProduct.hiddenChannels || []).includes('DELIVERY'),
         isActive: selectedProduct.isActive !== false,
         isVariant: hasVariants || Boolean(selectedProduct.isVariant),
@@ -1042,12 +1042,14 @@ export default function ProductManagementPopup({
                     </div>
                  </div>
                  {showChannelSelector && (
-                   <ProductChannelSelector
-                     options={channelOptions}
-                     hiddenChannels={selectedProduct.hiddenChannels || []}
-                     onChange={(next) => setSelectedProduct({ ...selectedProduct, hiddenChannels: next })}
-                     disabled={viewOnly}
-                   />
+                   <div className="channel-wrap">
+                     <ProductChannelSelector
+                       options={channelOptions}
+                       hiddenChannels={selectedProduct.hiddenChannels || []}
+                       onChange={(next) => setSelectedProduct({ ...selectedProduct, hiddenChannels: next })}
+                       disabled={viewOnly}
+                     />
+                   </div>
                  )}
                  <div className="control-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '170px' }}>
                     <label style={{ margin: 0, whiteSpace: 'nowrap' }} title="Make this product visible and available across all branches under your client account">Client-Wise (All Branches)</label>
@@ -2017,6 +2019,17 @@ export default function ProductManagementPopup({
         .erp-switch.active { background: #FF7A00; }
         .switch-knob { width: 13px; height: 13px; background: white; border-radius: 50%; position: absolute; top: 2.5px; left: 2.5px; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
         .erp-switch.active .switch-knob { left: calc(100% - 15.5px); }
+
+        /* ProductChannelSelector is a separate component, so styled-jsx scoping does not reach its markup: style it through :global under this wrapper. */
+        .channel-wrap { flex: 1 1 100%; margin-top: 6px; padding: 6px 10px; background: #fcfdfe; border: 1px solid #f1f5f9; border-radius: 8px; }
+        .channel-wrap :global(.channel-availability > label) { font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; }
+        .channel-wrap :global(.control-row) { display: flex; align-items: center; gap: 8px; }
+        .channel-wrap :global(.control-row label) { font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; margin: 0; }
+        .channel-wrap :global(.erp-switch) { width: 34px; height: 18px; background: #cbd5e1; border-radius: 100px; position: relative; cursor: pointer; transition: all 0.3s; }
+        .channel-wrap :global(.erp-switch.active) { background: #FF7A00; }
+        .channel-wrap :global(.erp-switch.disabled) { opacity: 0.6; cursor: not-allowed; }
+        .channel-wrap :global(.switch-knob) { width: 13px; height: 13px; background: white; border-radius: 50%; position: absolute; top: 2.5px; left: 2.5px; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+        .channel-wrap :global(.erp-switch.active .switch-knob) { left: calc(100% - 15.5px); }
 
         .erp-btn { padding: 6px 12px; border-radius: 7px; font-weight: 600; font-size: 12px; border: none; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s; }
         .erp-btn.primary { background: #FF7A00; color: white; box-shadow: 0 2px 4px rgba(255, 122, 0, 0.2); }

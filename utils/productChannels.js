@@ -18,19 +18,26 @@ export function getPosChannel({ isTakeawayOrder, isDeliveryOrder, isCounter } = 
   return 'TABLE';
 }
 
+/** Takeaway always sells every sellable product, so it can never be hidden per product. */
+export function isFilterableChannel(channel) {
+  return channel !== 'TAKEAWAY';
+}
+
 /**
  * True unless the product's hiddenChannels (enum names) includes the channel.
- * Missing/null hiddenChannels means visible on every channel.
+ * Missing/null hiddenChannels means visible on every channel; TAKEAWAY is never filtered.
  */
 export function isProductVisibleOnChannel(product, channel) {
+  if (!isFilterableChannel(channel)) return true;
   const hidden = product?.hiddenChannels;
   return !(Array.isArray(hidden) && hidden.includes(channel));
 }
 
 /**
  * Channels the owner can hide a product on, in fixed display order, limited to the
- * channels the client has switched on in Configurations. Takeaway is always offered.
- * Every flag is treated as on only when truthy (a missing config offers Takeaway only).
+ * channels the client has switched on in Configurations. Takeaway is never offered (it
+ * always sells every product). Every flag is treated as on only when truthy (a missing
+ * config offers no options).
  *
  * @param {object} [config] client configuration
  * @returns {Array<{ key: string, label: string }>}
@@ -39,7 +46,6 @@ export function getChannelOptions(config) {
   const options = [];
   if (config?.onlineDeliveryEnabled) options.push({ key: 'DELIVERY', label: 'Delivery' });
   if (config?.qrOrderingEnabled) options.push({ key: 'QR_SCAN', label: 'QR Scan' });
-  if (config?.tableManagementEnabled) options.push({ key: 'TABLE', label: 'Table Ordering' });
-  options.push({ key: 'TAKEAWAY', label: 'Takeaway' });
+  if (config?.tableManagementEnabled) options.push({ key: 'TABLE', label: 'Ordering' });
   return options;
 }

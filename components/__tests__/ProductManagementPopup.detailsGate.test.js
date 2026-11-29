@@ -82,6 +82,34 @@ describe('ProductManagementPopup save waits for product details', () => {
     expect(api.put.mock.calls[0][1].hiddenChannels).toEqual(['TABLE']);
   });
 
+  test('hidden TAKEAWAY in loaded details is dropped and never saved', async () => {
+    const withTakeaway = { ...DETAIL, hiddenChannels: ['TAKEAWAY', 'TABLE'] };
+    mockApi(() => Promise.resolve({ data: { success: true, data: withTakeaway } }));
+    render(<ProductManagementPopup {...COMMON} product={GRID_ITEM} />);
+    await waitFor(() => expect(saveButton('Update Product')).not.toBeDisabled());
+    fireEvent.click(saveButton('Update Product'));
+    await waitFor(() => expect(api.put).toHaveBeenCalled());
+    expect(api.put.mock.calls[0][1].hiddenChannels).toEqual(['TABLE']);
+  });
+
+  test('Available-on selector is hidden when no channel is configured', async () => {
+    mockApi(() => Promise.resolve({ data: { success: true, data: DETAIL } }));
+    const { container } = render(
+      <ProductManagementPopup {...COMMON} config={{ barcodeScannerEnabled: false }} product={GRID_ITEM} />);
+    await waitFor(() => expect(saveButton('Update Product')).not.toBeDisabled());
+    expect(container.querySelector('.channel-availability')).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Takeaway' })).toBeNull();
+  });
+
+  test('Available-on selector lists configured channels and never Takeaway', async () => {
+    mockApi(() => Promise.resolve({ data: { success: true, data: DETAIL } }));
+    render(<ProductManagementPopup {...COMMON} product={GRID_ITEM} />);
+    await waitFor(() => expect(saveButton('Update Product')).not.toBeDisabled());
+    expect(screen.getByRole('switch', { name: 'QR Scan' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Ordering' })).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Takeaway' })).toBeNull();
+  });
+
   test('new product: Save is available immediately', () => {
     mockApi(() => new Promise(() => {}));
     render(<ProductManagementPopup {...COMMON} product={null} />);

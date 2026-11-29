@@ -4,8 +4,7 @@ import ProductChannelSelector from '../ProductChannelSelector';
 
 const OPTIONS = [
   { key: 'QR_SCAN', label: 'QR Scan' },
-  { key: 'TABLE', label: 'Table Ordering' },
-  { key: 'TAKEAWAY', label: 'Takeaway' },
+  { key: 'TABLE', label: 'Ordering' },
 ];
 
 const setup = (props = {}) => {
@@ -37,7 +36,7 @@ describe('ProductChannelSelector', () => {
   it('toggling All off hides every listed channel', () => {
     const onChange = setup();
     fireEvent.click(screen.getByRole('switch', { name: 'All' }));
-    expect(onChange).toHaveBeenCalledWith(['QR_SCAN', 'TABLE', 'TAKEAWAY']);
+    expect(onChange).toHaveBeenCalledWith(['QR_SCAN', 'TABLE']);
   });
 
   it('toggling All on clears the hidden list', () => {
@@ -49,16 +48,24 @@ describe('ProductChannelSelector', () => {
   it('preserves hidden keys that are not among the options', () => {
     const onChange = setup({ hiddenChannels: ['DELIVERY'] });
     expect(screen.getByRole('switch', { name: 'All' })).toHaveAttribute('aria-checked', 'true');
-    fireEvent.click(screen.getByRole('switch', { name: 'Table Ordering' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Ordering' }));
     expect(onChange).toHaveBeenLastCalledWith(['DELIVERY', 'TABLE']);
     fireEvent.click(screen.getByRole('switch', { name: 'All' }));
-    expect(onChange).toHaveBeenLastCalledWith(['DELIVERY', 'QR_SCAN', 'TABLE', 'TAKEAWAY']);
+    expect(onChange).toHaveBeenLastCalledWith(['DELIVERY', 'QR_SCAN', 'TABLE']);
   });
 
   it('preserves out-of-options hidden keys when All is switched on', () => {
     const onChange = setup({ hiddenChannels: ['DELIVERY', 'TABLE'] });
     fireEvent.click(screen.getByRole('switch', { name: 'All' }));
     expect(onChange).toHaveBeenCalledWith(['DELIVERY']);
+  });
+
+  it('never emits TAKEAWAY, even when given as a hidden key', () => {
+    const onChange = setup({ hiddenChannels: ['TAKEAWAY', 'TABLE'] });
+    fireEvent.click(screen.getByRole('switch', { name: 'QR Scan' }));
+    expect(onChange).toHaveBeenLastCalledWith(['TABLE', 'QR_SCAN']);
+    fireEvent.click(screen.getByRole('switch', { name: 'All' }));
+    expect(onChange).toHaveBeenLastCalledWith([]);
   });
 
   it('does nothing when disabled', () => {

@@ -1,12 +1,14 @@
 import React from 'react';
+import { isFilterableChannel } from '../utils/productChannels';
 
 /**
  * "Available on" selector: an All switch plus one switch per channel.
  * hiddenChannels lists the channel keys the product is HIDDEN on. Keys that are not in
  * `options` (channel switched off in Configurations) are kept untouched in onChange output.
+ * TAKEAWAY is never filterable: it is dropped from the input and never emitted.
  */
 export default function ProductChannelSelector({ options = [], hiddenChannels = [], onChange, disabled = false }) {
-  const hidden = Array.isArray(hiddenChannels) ? hiddenChannels : [];
+  const hidden = (Array.isArray(hiddenChannels) ? hiddenChannels : []).filter(isFilterableChannel);
   const optionKeys = options.map(o => o.key);
   const preserved = hidden.filter(k => !optionKeys.includes(k));
   const allOn = optionKeys.every(k => !hidden.includes(k));
