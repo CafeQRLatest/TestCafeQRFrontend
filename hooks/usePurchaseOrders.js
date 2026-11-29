@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import api from '../utils/api';
 import { useCurrencySymbol } from './useCurrencySymbol';
 import { useCurrencyDecimals } from './useCurrencyConfig';
-import { getBusinessNow, getLocalISOString, businessTimeToUtc } from '../utils/timezoneUtils';
+import { getBusinessNow, getLocalISOString, businessTimeToUtc, utcToBusinessLocal } from '../utils/timezoneUtils';
 import { formatQty, uomPrecisionOf } from '../components/CounterSale/domain/quantity';
 
 const STATUS_CFG = {
@@ -31,7 +31,10 @@ export const isVendorActive = (v) => {
 const isPurchasable = (p) =>
   p.isactive !== 'N' && p.isActive !== false && p.categoryActive !== false && !p.hasIngredients;
 
-const blankPO = () => ({
+export const blankPO = (timezone) => {
+  // Business-timezone "now" (not UTC) so a fresh form shows the correct date/time without a refresh.
+  const nowStr = timezone ? getLocalISOString(timezone) : new Date().toISOString().slice(0, 16);
+  return {
   orderNo:        '', // Managed by backend DocumentSequenceService
   orderType:      'PURCHASE',
   orderStatus:    'DRAFT',
@@ -39,15 +42,16 @@ const blankPO = () => ({
   paymentMethod:  '',
   vendorId:       '',
   warehouseId:    '',
-  orderDate:      new Date().toISOString().slice(0, 16),
-  expectedDate:   new Date().toISOString().slice(0, 16),
+  orderDate:      nowStr,
+  expectedDate:   nowStr,
   reference:      '',
   description:    '',
   lines:          [],
   totalAmount:    0,
   totalTaxAmount: 0,
   grandTotal:     0,
-});
+  };
+};
 export function usePurchaseOrders() {
   const { timezone, userRole, orgId } = useAuth();
   const currencySymbol = useCurrencySymbol();
@@ -136,7 +140,7 @@ export function usePurchaseOrders() {
   }, []);
 
   /* ── current PO ── */
-  const [po, setPo] = useState(blankPO());
+  const [po, setPo] = useState(() => blankPO(timezone));
   const [warehouseStock, setWarehouseStock] = useState({});
   const [fetchingStock, setFetchingStock] = useState(false);
 
@@ -478,8 +482,9 @@ export function usePurchaseOrders() {
         paymentSplits: effectivePaymentSplits || null,
         vendorId: po.vendorId || null,
         warehouseId: po.warehouseId || null,
-        orderDate: po.orderDate ? new Date(po.orderDate).toISOString() : new Date().toISOString(),
-        expectedDate: po.expectedDate && !isNaN(new Date(po.expectedDate).getTime()) ? new Date(po.expectedDate).toISOString() : null,
+        // Form dates are business-timezone wall-clock strings; convert to the true UTC instant.
+        orderDate: businessTimeToUtc(po.orderDate, timezone) || new Date().toISOString(),
+        expectedDate: businessTimeToUtc(po.expectedDate, timezone) || null,
         reference: po.reference || null,
         description: po.description || null,
         totalAmount: parseFloat(po.totalAmount) || 0,
@@ -520,7 +525,7 @@ export function usePurchaseOrders() {
           targetStatus === 'CONFIRMED' ? '📦 Order confirmed!' :
           '💾 Draft saved successfully!';
         toast(msg, 'success');
-        setPo(blankPO());
+        setPo(blankPO(timezone));
         setStep(1);
         fetchDrafts();
         setErrors({});
@@ -531,7 +536,7 @@ export function usePurchaseOrders() {
       setSaving(false);
       setShowCancelConfirm(false);
     }
-  }, [po, validate, toast, fetchDrafts]);
+  }, [po, validate, toast, fetchDrafts, timezone]);
 
   /* ── load draft / edit order ── */
   const loadDraft = useCallback(async (d) => {
@@ -587,7 +592,7 @@ export function usePurchaseOrders() {
       paymentMethod: effectivePaymentMethod,
       vendorId:      fullOrder.vendorId ? String(fullOrder.vendorId) : '',
       warehouseId:   fullOrder.warehouseId ? String(fullOrder.warehouseId) : '',
-      orderDate:     fullOrder.orderDate ? String(fullOrder.orderDate).slice(0, 16) : new Date().toISOString().slice(0, 16),
+      orderDate:     (fullOrder.orderDate && utcToBusinessLocal(fullOrder.orderDate, timezone)) || blankPO(timezone).orderDate,
       reference:     fullOrder.reference || fullOrder.referenceNo || '',
       description:   fullOrder.description || '',
       lines:         loadedLines,
@@ -601,14 +606,14 @@ export function usePurchaseOrders() {
     setView('form');
     setStep(1);
     toast(`Loaded order ${fullOrder.orderNo || ''}`, 'success');
-  }, [products, recalcLine, setView, toast]);
+  }, [products, recalcLine, setView, toast, timezone]);
 
   const startFresh = useCallback(() => {
-    setPo(blankPO());
+    setPo(blankPO(timezone));
     setErrors({});
     setStep(1);
     toast('Cleared all', 'success');
-  }, [toast]);
+  }, [toast, timezone]);
 
   /* ── derived state ── */
   const vendorOptions    = useMemo(() => vendors.map(v => ({ value: String(v.id), label: v.name })), [vendors]);

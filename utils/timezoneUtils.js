@@ -372,6 +372,18 @@ export function businessTimeToUtc(localIso, profileTz) {
 
 
 /**
+ * Converts a backend instant (ISO UTC; LocalDateTime strings are treated as UTC) to a
+ * business-timezone "YYYY-MM-DDTHH:mm" string for datetime-local inputs.
+ * Inverse of businessTimeToUtc. Returns '' for invalid input.
+ */
+export function utcToBusinessLocal(value, profileTz) {
+  const p = getBranchParts(value, profileTz);
+  if (!p) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`;
+}
+
+/**
  * Splits an instant into the branch's wall-clock parts (year, month 1-12, day, hour 0-23).
  * Accepts the same inputs as formatTzDate (backend LocalDateTime strings are treated as UTC).
  * Returns null for invalid input.
