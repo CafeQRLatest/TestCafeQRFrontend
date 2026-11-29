@@ -10,7 +10,7 @@ import {
 } from '../../../utils/moduleVisibility';
 
 // ── V2: Use the new single-call bootstrap ──
-import usePosSaleBootstrap from './usePosSaleBootstrap';
+import usePosSaleBootstrap, { mergeSavedProduct } from './usePosSaleBootstrap';
 
 // ── Reuse existing CounterSale hooks ──
 import useCart from '../../CounterSale/hooks/useCart';
@@ -26,6 +26,20 @@ import { extractUniqueCategories } from '../../CounterSale/domain/products';
 import { keepCategoryOrder } from '../../CounterSale/domain/categoryOrder';
 import { getPosChannel } from '../../../utils/productChannels';
 import usePosChannelProducts from './usePosChannelProducts';
+
+/**
+ * Product channel for the POS sale screen. The COUNTER pseudo-table is TAKEAWAY unless it
+ * is a delivery, matching CounterSale and the server. Before the router is ready (and with
+ * no table) the mode is unknown: the flags stay undefined so getPosChannel falls back to
+ * TAKEAWAY instead of flashing the dine-in list.
+ */
+export function resolvePosSaleChannel({ initialTable, router }) {
+  const isTakeawayOrder = initialTable?.orderType === 'TAKEAWAY' || router?.query?.mode === 'TAKEAWAY';
+  const isDeliveryOrder = initialTable?.orderType === 'DELIVERY' || router?.query?.mode === 'DELIVERY';
+  const isCounter = initialTable?.tableNumber === 'COUNTER';
+  const modeKnown = Boolean(initialTable) || router?.isReady !== false;
+  return getPosChannel(modeKnown ? { isTakeawayOrder, isDeliveryOrder, isCounter } : {});
+}
 
 /**
  * POS Sale V2 Controller Hook
@@ -112,16 +126,14 @@ export default function usePosSaleController({
     setItemDescription,
   } = cartHook;
 
-  // Order mode flags (also decide which product channel this screen sells on)
+  // Order mode flags
   const isTakeawayOrder = initialTable?.orderType === 'TAKEAWAY' || router?.query?.mode === 'TAKEAWAY';
   const isDeliveryOrder = initialTable?.orderType === 'DELIVERY' || router?.query?.mode === 'DELIVERY';
-  // Before the router is ready (and with no table) the mode is unknown: leave the flags
-  // undefined so getPosChannel falls back to TAKEAWAY instead of flashing the dine-in list.
-  const modeKnown = Boolean(initialTable) || router?.isReady !== false;
-  const posChannel = getPosChannel(modeKnown ? { isTakeawayOrder, isDeliveryOrder } : {});
+  // Product channel this screen sells on (see resolvePosSaleChannel).
+  const posChannel = resolvePosSaleChannel({ initialTable, router });
 
   // Bootstrap products are always the TAKEAWAY list; other channels are fetched and refetched on switch.
-  const { products, refetch: refetchChannelProducts } = usePosChannelProducts({
+  const { products, loading: channelProductsLoading, refetch: refetchChannelProducts } = usePosChannelProducts({
     channel: posChannel,
     bootstrapProducts
   });
@@ -567,15 +579,8 @@ export default function usePosSaleController({
         const newPrice = Number(updatedProduct.price || 0);
 
         bootstrap.setProducts(prevProducts => {
-          const list = Array.isArray(prevProducts) ? prevProducts : [];
-          const exists = list.some(p => String(p.id) === updatedProductId);
-          const nextList = exists
-            ? list.map(p => String(p.id) === updatedProductId ? { ...p, ...updatedProduct } : p)
-            : [...list, updatedProduct];
-
-          const sorted = nextList.sort((a, b) =>
-            String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' })
-          );
+          // Bootstrap list = TAKEAWAY list: a product just hidden on TAKEAWAY leaves it.
+          const sorted = mergeSavedProduct(prevProducts, updatedProduct);
           const catName = updatedProduct.categoryName || updatedProduct.category?.name;
           const catId = updatedProduct.categoryId || updatedProduct.category?.id;
           if (catName) {
@@ -682,6 +687,7 @@ export default function usePosSaleController({
   return {
     bootstrap: {
       products,
+      posChannel,
       categories,
       categoryBeans,
       tables,
@@ -708,7 +714,7 @@ export default function usePosSaleController({
       addFromStandardSearch: (p, ref) => addFromStandardSearch(p, addToCart, ref),
       PRODUCT_PAGE_SIZE,
       hasMore: catalogHook.hasMore,
-      loadingProducts: catalogHook.loadingProducts,
+      loadingProducts: catalogHook.loadingProducts || channelProductsLoading,
       loadingMore: catalogHook.loadingMore,
       onNextPage: catalogHook.onNextPage,
       onPrevPage: catalogHook.onPrevPage,

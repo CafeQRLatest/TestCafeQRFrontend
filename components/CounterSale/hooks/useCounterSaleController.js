@@ -569,6 +569,7 @@ export default function useCounterSaleController({
   return {
     bootstrap: {
       products,
+      posChannel,
       categories,
       loading,
       loadError,

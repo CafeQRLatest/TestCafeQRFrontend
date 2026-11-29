@@ -468,7 +468,13 @@ export default function ProductManagementPopup({
       .catch(() => { if (!cancelled) setStockCost(null); });
     return () => { cancelled = true; };
   }, [selectedProduct?.id]);
-  const [loadingDetails, setLoadingDetails] = useState(false);
+  // Existing products must load their full details before Save: the summary they open
+  // from (e.g. a POS grid item) lacks fields such as hiddenChannels, and saving it would
+  // overwrite the stored values.
+  const [loadingDetails, setLoadingDetails] = useState(Boolean(initialProduct?.id));
+  const [detailsError, setDetailsError] = useState(false);
+  const [detailsReloadKey, setDetailsReloadKey] = useState(0);
+  const detailsBlockSave = Boolean(initialProduct?.id) && (loadingDetails || detailsError);
 
   const isClientLevel = Boolean(
     selectedProduct?.isClientWise ||
@@ -506,40 +512,47 @@ export default function ProductManagementPopup({
 
     let isMounted = true;
     setLoadingDetails(true);
+    setDetailsError(false);
 
     api.get(`/api/v1/products/${initialProduct.id}`)
       .then(resp => {
-        if (isMounted && resp.data?.success && resp.data?.data) {
-          const detail = resp.data.data;
-
-          // Ensure any variant groups associated with this product are present in variantGroups state with options
-          if (Array.isArray(detail.variantMappings)) {
-            setVariantGroups(prev => {
-              const map = new Map(prev.map(g => [String(g.id), g]));
-              detail.variantMappings.forEach(m => {
-                if (m.variantGroup?.id) {
-                  const existing = map.get(String(m.variantGroup.id));
-                  if (!existing || (!existing.options?.length && m.variantGroup.options?.length)) {
-                    map.set(String(m.variantGroup.id), m.variantGroup);
-                  }
-                }
-              });
-              return Array.from(map.values());
-            });
-          }
-
-          setSelectedProduct(normalizeProductForDrawer(detail));
+        if (!isMounted) return;
+        if (!(resp.data?.success && resp.data?.data)) {
+          throw new Error(resp.data?.message || 'Product details unavailable');
         }
+        const detail = resp.data.data;
+
+        // Ensure any variant groups associated with this product are present in variantGroups state with options
+        if (Array.isArray(detail.variantMappings)) {
+          setVariantGroups(prev => {
+            const map = new Map(prev.map(g => [String(g.id), g]));
+            detail.variantMappings.forEach(m => {
+              if (m.variantGroup?.id) {
+                const existing = map.get(String(m.variantGroup.id));
+                if (!existing || (!existing.options?.length && m.variantGroup.options?.length)) {
+                  map.set(String(m.variantGroup.id), m.variantGroup);
+                }
+              }
+            });
+            return Array.from(map.values());
+          });
+        }
+
+        setSelectedProduct(normalizeProductForDrawer(detail));
       })
       .catch(err => {
         console.error('Failed to load complete product details in popup:', err);
+        if (isMounted) {
+          setDetailsError(true);
+          notify('error', 'Could not load product details. Retry before saving.');
+        }
       })
       .finally(() => {
         if (isMounted) setLoadingDetails(false);
       });
 
     return () => { isMounted = false; };
-  }, [initialProduct?.id]);
+  }, [initialProduct?.id, detailsReloadKey]);
 
   // Compute ingredient suggestions combining loaded catalog and live server search results
   // STRICT REQUIREMENT: Only products marked as ingredients are loaded/suggested in inventory recipes
@@ -599,6 +612,13 @@ export default function ProductManagementPopup({
 
   const handleSaveProduct = async (e) => {
     if (e) e.preventDefault();
+
+    if (detailsBlockSave) {
+      notify('error', loadingDetails
+        ? 'Product details are still loading. Please wait.'
+        : 'Could not load product details. Retry before saving.');
+      return;
+    }
 
     if (selectedProduct.id && isClientLevel && !isSuperAdmin) {
       notify('error', 'Access denied: Client-level products cannot be modified by branch users');
@@ -774,10 +794,19 @@ export default function ProductManagementPopup({
       title={viewOnly ? 'Product Details' : (selectedProduct.id ? 'Edit Product' : 'New Product')}
       onClose={onClose}
       onSave={viewOnly ? null : handleSaveProduct}
-      saveLabel={selectedProduct.id ? 'Update Product' : 'Create Product'}
+      saveLabel={loadingDetails && initialProduct?.id ? 'Loading details...' : (selectedProduct.id ? 'Update Product' : 'Create Product')}
       isSaving={saving}
+      saveDisabled={detailsBlockSave}
       icon={FaBoxOpen}
     >
+      {detailsError && !viewOnly && (
+        <div role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '10px 12px', marginBottom: '12px', borderRadius: '8px', background: '#fef2f2', color: '#b91c1c', fontSize: '13px', fontWeight: 600 }}>
+          <span>Could not load product details. Saving is disabled until they load.</span>
+          <button type="button" className="popup-btn-secondary" onClick={() => setDetailsReloadKey(k => k + 1)}>
+            Retry
+          </button>
+        </div>
+      )}
       <div className="drawer-tabs">
          <button type="button" className={`drawer-tab ${formTab === 'basic' ? 'active' : ''}`} onClick={() => setFormTab('basic')}>
             <FaBoxOpen />

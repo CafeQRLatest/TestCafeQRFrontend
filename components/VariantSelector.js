@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useCurrencyDecimals } from '../hooks/useCurrencyConfig';
 import { useCurrencySymbol } from '../hooks/useCurrencySymbol';
+import { isProductVisibleOnChannel } from '../utils/productChannels';
 import styled from 'styled-components';
 import { FaTimes } from 'react-icons/fa';
 
@@ -394,7 +395,9 @@ export default function VariantSelector({
   themeSoftColor = '#fff7ed',
   themeDarkColor = '#ea580c',
   stockMap = null,
-  isPurchaseMode = false
+  isPurchaseMode = false,
+  // POS product channel; when set, upsells hidden on it are not offered.
+  channel = null
 }) {
   const currencyDecimals = useCurrencyDecimals();
   const currencySymbol = useCurrencySymbol();
@@ -403,7 +406,11 @@ export default function VariantSelector({
   const [upsellQuantities, setUpsellQuantities] = useState({});
 
   const options = useMemo(() => buildVariantOptions(product, isPurchaseMode), [product, isPurchaseMode]);
-  const upsells = useMemo(() => (product?.upsells || []).filter(u => u.isActive !== false), [product]);
+  const upsells = useMemo(
+    () => (product?.upsells || []).filter(u => u.isActive !== false
+      && (!channel || isProductVisibleOnChannel(u.upsellProduct, channel))),
+    [product, channel]
+  );
 
   const selected = options.find((option) => String(option.id) === String(selectedId));
   const initialQuantityMap = useMemo(

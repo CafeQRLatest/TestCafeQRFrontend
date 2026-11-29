@@ -752,7 +752,7 @@ export default function PosProductCatalog({
             {paginatedProducts.length === 0 ? (
               <EmptyNotice>
                 <FaLayerGroup size={32} />
-                <span>No products match your search or filter.</span>
+                <span>{loadingProducts ? 'Loading products...' : 'No products match your search or filter.'}</span>
               </EmptyNotice>
             ) : (
               <ProductGrid $loading={loadingProducts || loadingMore}>

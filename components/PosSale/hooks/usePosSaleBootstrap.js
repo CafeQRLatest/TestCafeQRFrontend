@@ -4,6 +4,7 @@ import httpApi from '../../../utils/api';
 import { extractUniqueCategories } from '../../CounterSale/domain/products';
 import { keepCategoryOrder } from '../../CounterSale/domain/categoryOrder';
 import { getPosCachedBootstrap, savePosCachedBootstrap } from '../services/posIndexedDb';
+import { isProductVisibleOnChannel } from '../../../utils/productChannels';
 
 // Organization-scoped cache to persist bootstrap across mounts (session RAM)
 const sessionBootstrapCache = new Map();
@@ -27,7 +28,8 @@ function sortCategoryBeans(list) {
   return Array.isArray(list) ? [...list] : [];
 }
 
-function sortProducts(products) {
+/** Product grid order: name, numeric-aware and case-insensitive. Shared by every POS product list. */
+export function sortProducts(products) {
   if (!Array.isArray(products) || products.length === 0) return [];
   return [...products].sort((a, b) =>
     String(a.name || '').localeCompare(String(b.name || ''), undefined, {
@@ -35,6 +37,24 @@ function sortProducts(products) {
       sensitivity: 'base',
     })
   );
+}
+
+/**
+ * Merges a just-saved product into the bootstrap product list, which is always the
+ * TAKEAWAY list. A product now hidden on TAKEAWAY is removed (or not added); otherwise
+ * it is updated in place or appended, and the list keeps grid order.
+ */
+export function mergeSavedProduct(products, savedProduct) {
+  const list = Array.isArray(products) ? products : [];
+  const savedId = String(savedProduct.id);
+  if (!isProductVisibleOnChannel(savedProduct, 'TAKEAWAY')) {
+    return list.filter(p => String(p.id) !== savedId);
+  }
+  const exists = list.some(p => String(p.id) === savedId);
+  const nextList = exists
+    ? list.map(p => String(p.id) === savedId ? { ...p, ...savedProduct } : p)
+    : [...list, savedProduct];
+  return sortProducts(nextList);
 }
 
 /**

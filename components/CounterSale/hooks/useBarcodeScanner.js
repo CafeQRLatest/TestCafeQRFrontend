@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { findProductByBarcode } from '../domain/products';
 import { fetchProductDetails } from '../services/counterSaleApi';
+import { isProductVisibleOnChannel } from '../../../utils/productChannels';
 
 /**
  * Plays an audio beep using Web Audio API (Zero external assets required).
@@ -35,7 +36,9 @@ export default function useBarcodeScanner({
   search,
   setSearch,
   onUnknownBarcode,
-  isEnabled = true
+  isEnabled = true,
+  // POS product channel; a server match hidden on it is treated as not found.
+  channel = null
 }) {
   const bufferRef = useRef('');
   const lastKeyTimeRef = useRef(0);
@@ -65,7 +68,7 @@ export default function useBarcodeScanner({
       if (response.ok) {
         const json = await response.json();
         const product = json?.data || json;
-        if (product && product.id) {
+        if (product && product.id && (!channel || isProductVisibleOnChannel(product, channel))) {
           playScanBeep(true);
           await addToCart(product);
           if (notify) notify('success', `Scanned: ${product.name}`);
@@ -84,7 +87,7 @@ export default function useBarcodeScanner({
     } else if (notify) {
       notify('warning', `No product found for barcode: ${code}`);
     }
-  }, [products, addToCart, notify, setSearch, onUnknownBarcode]);
+  }, [products, addToCart, notify, setSearch, onUnknownBarcode, channel]);
 
   useEffect(() => {
     if (!isEnabled) return;
