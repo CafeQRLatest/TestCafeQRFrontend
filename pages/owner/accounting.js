@@ -1,3 +1,4 @@
+import { saveCsvText } from '../../utils/fileExport';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useCurrencyDecimals } from '../../hooks/useCurrencyConfig';
 import { useRouter } from 'next/router';
@@ -621,15 +622,8 @@ function AccountingContent() {
   const exportCSV = (headers, rows, filename) => {
     if (!rows.length) return notify('error', 'No data to export');
     const csv = [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${filename}_${period.from.split('T')[0]}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    saveCsvText(csv, `${filename}_${period.from.split('T')[0]}.csv`)
+      .catch(() => notify('error', 'CSV export failed'));
   };
 
   const journalOutsideSelectedPeriod = useMemo(() => {

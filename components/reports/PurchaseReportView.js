@@ -309,7 +309,7 @@ export default function PurchaseReportView({
       const headers = GST_LINE_COLUMNS.map(([h]) => csvCell(h));
       const body = rows.map(r => GST_LINE_COLUMNS.map(([, fn]) => csvCell(fn(r))).join(','));
       // saveCsvText adds a BOM so Excel opens ₹ / non-ASCII names correctly
-      await saveCsvText([headers.join('\r\n'), `purchase_gst_register_${gstPeriodSuffix()}.csv`);
+      await saveCsvText([headers.join(','), ...body].join('\r\n'), `purchase_gst_register_${gstPeriodSuffix()}.csv`);
     } catch (err) {
       notify('error', err?.response?.data?.message || err.message || 'GST export failed');
     } finally {
