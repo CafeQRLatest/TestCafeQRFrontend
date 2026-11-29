@@ -1,3 +1,4 @@
+import { saveBlob } from '../../utils/fileExport';
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import { useNotification } from '../../context/NotificationContext';
@@ -270,17 +271,10 @@ function PartnersContent() {
       .map((row) => row.map((field) => `"${String(field ?? '').replace(/"/g, '""')}"`).join(','))
       .join('\r\n');
 
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
     const safeShop = shopName.toLowerCase().replace(/[^a-z0-9_-]+/g, '_');
-    link.download = `${safeShop}_customers_whatsapp_${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    notify('success', `Exported ${listToExport.length} customers to CSV`);
+    saveBlob(new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' }), `${safeShop}_customers_whatsapp_${new Date().toISOString().slice(0, 10)}.csv`)
+      .then(() => notify('success', `Exported ${listToExport.length} customers to CSV`))
+      .catch(() => notify('error', 'Export failed'));
   };
 
   const handleExportVendorsCSV = () => {
@@ -305,17 +299,10 @@ function PartnersContent() {
       .map((row) => row.map((field) => `"${String(field ?? '').replace(/"/g, '""')}"`).join(','))
       .join('\r\n');
 
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
     const safeShop = shopName.toLowerCase().replace(/[^a-z0-9_-]+/g, '_');
-    link.download = `${safeShop}_vendors_${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    notify('success', `Exported ${listToExport.length} vendors to CSV`);
+    saveBlob(new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' }), `${safeShop}_vendors_${new Date().toISOString().slice(0, 10)}.csv`)
+      .then(() => notify('success', `Exported ${listToExport.length} vendors to CSV`))
+      .catch(() => notify('error', 'Export failed'));
   };
 
   const escapeVCard = (str) => {
@@ -368,17 +355,10 @@ function PartnersContent() {
       return lines.join('\r\n');
     }).join('\r\n');
 
-    const blob = new Blob([vcards], { type: 'text/vcard;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
     const safeShop = shopName.toLowerCase().replace(/[^a-z0-9_-]+/g, '_');
-    link.download = `${safeShop}_customers_${new Date().toISOString().slice(0, 10)}.vcf`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    notify('success', `Exported ${listToExport.length} contacts as vCard (.vcf)`);
+    saveBlob(new Blob([vcards], { type: 'text/vcard;charset=utf-8;' }), `${safeShop}_customers_${new Date().toISOString().slice(0, 10)}.vcf`)
+      .then(() => notify('success', `Exported ${listToExport.length} contacts as vCard (.vcf)`))
+      .catch(() => notify('error', 'Export failed'));
   };
 
   const handleExportVendorsVCF = () => {
@@ -422,17 +402,10 @@ function PartnersContent() {
       return lines.join('\r\n');
     }).join('\r\n');
 
-    const blob = new Blob([vcards], { type: 'text/vcard;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
     const safeShop = shopName.toLowerCase().replace(/[^a-z0-9_-]+/g, '_');
-    link.download = `${safeShop}_vendors_${new Date().toISOString().slice(0, 10)}.vcf`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    notify('success', `Exported ${listToExport.length} vendors as vCard (.vcf)`);
+    saveBlob(new Blob([vcards], { type: 'text/vcard;charset=utf-8;' }), `${safeShop}_vendors_${new Date().toISOString().slice(0, 10)}.vcf`)
+      .then(() => notify('success', `Exported ${listToExport.length} vendors as vCard (.vcf)`))
+      .catch(() => notify('error', 'Export failed'));
   };
 
   if (loading) return <div className="loading-state"><span>Loading Partners...</span></div>;

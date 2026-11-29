@@ -239,7 +239,7 @@ function deterministicUUID(str) {
 export default function EditOrderPanel({ order, onClose, onSave, saving = false }) {
   const currencyDecimals = useCurrencyDecimals();
   const { notify } = useNotification();
-  const { canDeleteOrderItem, canDecrementOrderItem } = useAuth();
+  const { canDeleteOrderItem, canDecrementOrderItem, canSettlePayment } = useAuth();
   const [internalSaving, setInternalSaving] = useState(false);
   const isBusy = Boolean(saving || internalSaving);
   const [fullOrder, setFullOrder] = useState(order);
@@ -1191,6 +1191,8 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
               )}
             </FooterControls>
           )}
+          {/* For completed orders this button re-settles payment, so it follows the Settle Payment role permission */}
+          {!(isCompleted && canSettlePayment === false) && (
           <SaveButton
             type="button"
             disabled={isBusy || lines.length === 0}
@@ -1209,6 +1211,7 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
               </>
             )}
           </SaveButton>
+          )}
         </Footer>
       </Panel>
       {variantLoading && <LoadingBubble onMouseDown={(event) => event.stopPropagation()}>Loading item options...</LoadingBubble>}
