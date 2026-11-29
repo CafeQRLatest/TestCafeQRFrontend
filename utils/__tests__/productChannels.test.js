@@ -1,4 +1,4 @@
-import { getPosChannel } from '../productChannels';
+import { getPosChannel, getChannelOptions } from '../productChannels';
 
 describe('getPosChannel', () => {
   it('maps the delivery flag to DELIVERY', () => {
@@ -39,5 +39,26 @@ describe('isProductVisibleOnChannel', () => {
 
   it('treats an unknown channel as visible', () => {
     expect(isProductVisibleOnChannel({ hiddenChannels: ['TABLE'] }, 'BOGUS')).toBe(true);
+  });
+});
+
+describe('getChannelOptions', () => {
+  it('returns only Takeaway for an empty config', () => {
+    expect(getChannelOptions({})).toEqual([{ key: 'TAKEAWAY', label: 'Takeaway' }]);
+    expect(getChannelOptions(null)).toEqual([{ key: 'TAKEAWAY', label: 'Takeaway' }]);
+  });
+
+  it('returns all four in fixed order when every flag is on', () => {
+    const opts = getChannelOptions({ onlineDeliveryEnabled: true, qrOrderingEnabled: true, tableManagementEnabled: true });
+    expect(opts).toEqual([
+      { key: 'DELIVERY', label: 'Delivery' },
+      { key: 'QR_SCAN', label: 'QR Scan' },
+      { key: 'TABLE', label: 'Table Ordering' },
+      { key: 'TAKEAWAY', label: 'Takeaway' },
+    ]);
+  });
+
+  it('returns QR Scan and Takeaway when only qrOrderingEnabled is on', () => {
+    expect(getChannelOptions({ qrOrderingEnabled: true }).map(o => o.key)).toEqual(['QR_SCAN', 'TAKEAWAY']);
   });
 });

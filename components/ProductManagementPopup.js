@@ -7,6 +7,9 @@ import CafeQRPopup from './CafeQRPopup';
 import api from '../utils/api';
 import { printBarcodeLabel } from '../utils/barcodeLabelPrint';
 import { getProductFormTerms, showsDietInfo } from '../utils/businessTerms';
+import { getChannelOptions } from '../utils/productChannels';
+import { getCachedConfig } from '../utils/moduleVisibility';
+import ProductChannelSelector from './ProductChannelSelector';
 import { 
   FaBoxOpen, FaUtensils, FaCheckCircle, 
   FaTimes, FaCamera, FaLayerGroup, FaClock,
@@ -420,6 +423,7 @@ export default function ProductManagementPopup({
       price: toNumber(p.price ?? p.salePrice, 0),
       isAvailable: toBoolean(p.isAvailable ?? p.available, true),
       isDeliveryVisible: toBoolean(p.isDeliveryVisible ?? true, true),
+      hiddenChannels: Array.isArray(p.hiddenChannels) ? p.hiddenChannels : [],
       imageUrl: p.imageUrl || '',
       productType: p.productType || 'VEG',
       isVariant: toBoolean(p.isVariant || hasVariants, false),
@@ -475,6 +479,11 @@ export default function ProductManagementPopup({
   // Branch users cannot edit existing client-level products. Super Admin can edit any product.
   const canEdit = isSuperAdmin || !selectedProduct?.id || !isClientLevel;
   const viewOnly = !canEdit ? true : rawViewOnly;
+
+  // "Available on" selector: channels allowed by client config; hidden for ingredients or when only Takeaway remains.
+  const channelOptions = getChannelOptions(config || (typeof window !== 'undefined' ? getCachedConfig() : null));
+  const isIngredientProduct = Boolean(selectedProduct.isIngredient) || selectedProduct.productType === 'INGREDIENT';
+  const showChannelSelector = !isIngredientProduct && channelOptions.length > 1;
 
   // Sync prop changes from parent immediately
   useEffect(() => {
@@ -693,7 +702,8 @@ export default function ProductManagementPopup({
         kdsStation: selectedProduct.kdsStation || '',
         productType: selectedProduct.productType || 'VEG',
         isAvailable: selectedProduct.isAvailable !== false,
-        isDeliveryVisible: selectedProduct.isDeliveryVisible !== false,
+        hiddenChannels: selectedProduct.hiddenChannels || [],
+        isDeliveryVisible: !(selectedProduct.hiddenChannels || []).includes('DELIVERY'),
         isActive: selectedProduct.isActive !== false,
         isVariant: hasVariants || Boolean(selectedProduct.isVariant),
         isPackagedGood: Boolean(selectedProduct.isPackagedGood),
@@ -1002,12 +1012,14 @@ export default function ProductManagementPopup({
                       <div className="switch-knob"></div>
                     </div>
                  </div>
-                 <div className="control-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '160px' }}>
-                    <label style={{ margin: 0, whiteSpace: 'nowrap' }}>Show in Delivery Website</label>
-                    <div className={`erp-switch ${selectedProduct.isDeliveryVisible ? 'active' : ''}`} onClick={() => !viewOnly && setSelectedProduct({...selectedProduct, isDeliveryVisible: !selectedProduct.isDeliveryVisible})}>
-                      <div className="switch-knob"></div>
-                    </div>
-                 </div>
+                 {showChannelSelector && (
+                   <ProductChannelSelector
+                     options={channelOptions}
+                     hiddenChannels={selectedProduct.hiddenChannels || []}
+                     onChange={(next) => setSelectedProduct({ ...selectedProduct, hiddenChannels: next })}
+                     disabled={viewOnly}
+                   />
+                 )}
                  <div className="control-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '170px' }}>
                     <label style={{ margin: 0, whiteSpace: 'nowrap' }} title="Make this product visible and available across all branches under your client account">Client-Wise (All Branches)</label>
                     <div 

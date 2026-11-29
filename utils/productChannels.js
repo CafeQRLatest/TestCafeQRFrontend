@@ -26,3 +26,20 @@ export function isProductVisibleOnChannel(product, channel) {
   const hidden = product?.hiddenChannels;
   return !(Array.isArray(hidden) && hidden.includes(channel));
 }
+
+/**
+ * Channels the owner can hide a product on, in fixed display order, limited to the
+ * channels the client has switched on in Configurations. Takeaway is always offered.
+ * Every flag is treated as on only when truthy (a missing config offers Takeaway only).
+ *
+ * @param {object} [config] client configuration
+ * @returns {Array<{ key: string, label: string }>}
+ */
+export function getChannelOptions(config) {
+  const options = [];
+  if (config?.onlineDeliveryEnabled) options.push({ key: 'DELIVERY', label: 'Delivery' });
+  if (config?.qrOrderingEnabled) options.push({ key: 'QR_SCAN', label: 'QR Scan' });
+  if (config?.tableManagementEnabled) options.push({ key: 'TABLE', label: 'Table Ordering' });
+  options.push({ key: 'TAKEAWAY', label: 'Takeaway' });
+  return options;
+}
