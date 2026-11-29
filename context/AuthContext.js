@@ -62,6 +62,7 @@ export const AuthProvider = ({ children }) => {
   const [canDeleteOrderItem, setCanDeleteOrderItem] = useState(true);
   const [canDecrementOrderItem, setCanDecrementOrderItem] = useState(true);
   const [canPrintOrder, setCanPrintOrder] = useState(true);
+  const [canSettlePayment, setCanSettlePayment] = useState(true);
   const [canOpenCashDrawer, setCanOpenCashDrawer] = useState(false);
   const [canAutoOpenCashDrawer, setCanAutoOpenCashDrawer] = useState(true);
   const [canViewCashDrawerHistory, setCanViewCashDrawerHistory] = useState(false);
@@ -118,6 +119,7 @@ export const AuthProvider = ({ children }) => {
       const storedCanDeleteOrderItem = getStorageItem('canDeleteOrderItem');
       const storedCanDecrementOrderItem = getStorageItem('canDecrementOrderItem');
       const storedCanPrintOrder = getStorageItem('canPrintOrder');
+      const storedCanSettlePayment = getStorageItem('canSettlePayment');
       const storedCanOpenCashDrawer = getStorageItem('canOpenCashDrawer');
       const storedCanAutoOpenCashDrawer = getStorageItem('canAutoOpenCashDrawer');
       const storedCanViewCashDrawerHistory = getStorageItem('canViewCashDrawerHistory');
@@ -149,6 +151,7 @@ export const AuthProvider = ({ children }) => {
       if (storedCanDeleteOrderItem !== undefined) setCanDeleteOrderItem(storedCanDeleteOrderItem === 'true');
       if (storedCanDecrementOrderItem !== undefined) setCanDecrementOrderItem(storedCanDecrementOrderItem === 'true');
       if (storedCanPrintOrder !== undefined) setCanPrintOrder(storedCanPrintOrder === 'true');
+      if (storedCanSettlePayment !== undefined) setCanSettlePayment(storedCanSettlePayment === 'true');
       if (storedCanOpenCashDrawer !== undefined && storedCanOpenCashDrawer !== null) setCanOpenCashDrawer(storedCanOpenCashDrawer === 'true');
       if (storedCanAutoOpenCashDrawer !== undefined && storedCanAutoOpenCashDrawer !== null) setCanAutoOpenCashDrawer(storedCanAutoOpenCashDrawer === 'true');
       if (storedCanViewCashDrawerHistory !== undefined && storedCanViewCashDrawerHistory !== null) setCanViewCashDrawerHistory(storedCanViewCashDrawerHistory === 'true');
@@ -230,6 +233,10 @@ export const AuthProvider = ({ children }) => {
               setCanPrintOrder(u.canPrintOrder);
               setStorageItem('canPrintOrder', String(u.canPrintOrder), cookieOptions);
             }
+            if (u.canSettlePayment !== undefined && u.canSettlePayment !== null) {
+              setCanSettlePayment(u.canSettlePayment);
+              setStorageItem('canSettlePayment', String(u.canSettlePayment), cookieOptions);
+            }
             if (u.canOpenCashDrawer !== undefined && u.canOpenCashDrawer !== null) {
               setCanOpenCashDrawer(u.canOpenCashDrawer);
               setStorageItem('canOpenCashDrawer', String(u.canOpenCashDrawer), cookieOptions);
@@ -281,6 +288,10 @@ export const AuthProvider = ({ children }) => {
       setCanPrintOrder(perms.canPrintOrder);
       setStorageItem('canPrintOrder', String(perms.canPrintOrder), cookieOptions);
     }
+    if (perms.canSettlePayment !== undefined && perms.canSettlePayment !== null) {
+      setCanSettlePayment(perms.canSettlePayment);
+      setStorageItem('canSettlePayment', String(perms.canSettlePayment), cookieOptions);
+    }
     if (perms.canOpenCashDrawer !== undefined && perms.canOpenCashDrawer !== null) {
       setCanOpenCashDrawer(perms.canOpenCashDrawer);
       setStorageItem('canOpenCashDrawer', String(perms.canOpenCashDrawer), cookieOptions);
@@ -327,6 +338,7 @@ export const AuthProvider = ({ children }) => {
     const pCanDeleteOrderItem = data.canDeleteOrderItem !== undefined ? data.canDeleteOrderItem : true;
     const pCanDecrementOrderItem = data.canDecrementOrderItem !== undefined ? data.canDecrementOrderItem : true;
     const pCanPrintOrder = data.canPrintOrder !== undefined ? data.canPrintOrder : true;
+    const pCanSettlePayment = data.canSettlePayment !== undefined && data.canSettlePayment !== null ? Boolean(data.canSettlePayment) : true;
     const pCanOpenCashDrawer = data.canOpenCashDrawer !== undefined && data.canOpenCashDrawer !== null ? Boolean(data.canOpenCashDrawer) : false;
     const pCanAutoOpenCashDrawer = data.canAutoOpenCashDrawer !== undefined && data.canAutoOpenCashDrawer !== null ? Boolean(data.canAutoOpenCashDrawer) : true;
     const pCanViewCashDrawerHistory = data.canViewCashDrawerHistory !== undefined && data.canViewCashDrawerHistory !== null ? Boolean(data.canViewCashDrawerHistory) : false;
@@ -335,6 +347,7 @@ export const AuthProvider = ({ children }) => {
     setCanDeleteOrderItem(pCanDeleteOrderItem);
     setCanDecrementOrderItem(pCanDecrementOrderItem);
     setCanPrintOrder(pCanPrintOrder);
+    setCanSettlePayment(pCanSettlePayment);
     setCanOpenCashDrawer(pCanOpenCashDrawer);
     setCanAutoOpenCashDrawer(pCanAutoOpenCashDrawer);
     setCanViewCashDrawerHistory(pCanViewCashDrawerHistory);
@@ -378,6 +391,7 @@ export const AuthProvider = ({ children }) => {
     setStorageItem('canDeleteOrderItem', String(pCanDeleteOrderItem), cookieOptions);
     setStorageItem('canDecrementOrderItem', String(pCanDecrementOrderItem), cookieOptions);
     setStorageItem('canPrintOrder', String(pCanPrintOrder), cookieOptions);
+    setStorageItem('canSettlePayment', String(pCanSettlePayment), cookieOptions);
     setStorageItem('canOpenCashDrawer', String(pCanOpenCashDrawer), cookieOptions);
     setStorageItem('canAutoOpenCashDrawer', String(pCanAutoOpenCashDrawer), cookieOptions);
     setStorageItem('canViewCashDrawerHistory', String(pCanViewCashDrawerHistory), cookieOptions);
@@ -487,6 +501,7 @@ export const AuthProvider = ({ children }) => {
     removeStorageItem('canDeleteOrderItem', removeOptions);
     removeStorageItem('canDecrementOrderItem', removeOptions);
     removeStorageItem('canPrintOrder', removeOptions);
+    removeStorageItem('canSettlePayment', removeOptions);
     removeStorageItem('canOpenCashDrawer', removeOptions);
     removeStorageItem('canAutoOpenCashDrawer', removeOptions);
     removeStorageItem('canViewCashDrawerHistory', removeOptions);
@@ -631,6 +646,7 @@ export const AuthProvider = ({ children }) => {
       canDeleteOrderItem,
       canDecrementOrderItem,
       canPrintOrder,
+      canSettlePayment,
       canOpenCashDrawer,
       canAutoOpenCashDrawer,
       canViewCashDrawerHistory,

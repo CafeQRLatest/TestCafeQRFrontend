@@ -304,6 +304,7 @@ function LiveOrderBoardView({
   clickedActions = {},
   canCancelOrder,
   canPrintOrder = true,
+  canSettlePayment = true,
   timezone = null,
   onSelectOrder,
   onPrintKot,
@@ -877,6 +878,7 @@ function LiveOrderBoardView({
                   })()}
 
                   {/* Row 2: Prominent Centered Settle Payment Button */}
+                  {canSettlePayment !== false && (
                   <div className="board-card-settle-wrap" style={{ display: 'flex', justifyContent: 'center', width: '100%' }}>
                     <button
                       type="button"
@@ -911,6 +913,7 @@ function LiveOrderBoardView({
                       <span>Settle Payment</span>
                     </button>
                   </div>
+                  )}
                 </div>
               </div>
             );
@@ -933,7 +936,7 @@ export default function PosOrderTypeModal({
 }) {
   const currencyDecimals = useCurrencyDecimals();
   const router = useRouter();
-  const { clientId, orgId, timezone, canCancelOrder, canPrintOrder, hasModule, posType, userRole, canAutoOpenCashDrawer } = useAuth();
+  const { clientId, orgId, timezone, canCancelOrder, canPrintOrder, canSettlePayment, hasModule, posType, userRole, canAutoOpenCashDrawer } = useAuth();
   const takeawayLabel = getTakeawayLabel(posType);
   const { notify, showConfirm } = useNotification();
 
@@ -2029,6 +2032,7 @@ export default function PosOrderTypeModal({
         clickedActions={clickedActions}
         canCancelOrder={canCancelOrder}
         canPrintOrder={canPrintOrder}
+        canSettlePayment={canSettlePayment}
         timezone={timezone}
         onNewOrder={onNewOrder}
         newOrderLabel={newOrderLabel}
@@ -2911,6 +2915,7 @@ export default function PosOrderTypeModal({
                   </div>
 
                   {/* Row 2: Prominent Centered Settle Payment Button */}
+                  {canSettlePayment !== false && (
                   <div className="pos-modal-settle-wrap" style={S.modalSettleWrap}>
                     <button
                       type="button"
@@ -2933,6 +2938,7 @@ export default function PosOrderTypeModal({
                       <span>Settle Payment</span>
                     </button>
                   </div>
+                  )}
                 </div>
               );
             })()}

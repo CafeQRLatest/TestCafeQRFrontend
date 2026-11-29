@@ -1,7 +1,9 @@
 // Shared helpers for India GST register exports (CSV + multi-sheet Excel).
 // Used by the Sales & Invoices tab; rows come from /api/v1/reports/sales-gst-register.
 
-const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+import { saveCsvText, saveWorkbook } from './fileExport';
+
+const csvCell =(v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 export const num = (v) => (v === null || v === undefined || v === '' ? '' : Number(v));
 export const round2 = (v) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
 
@@ -9,12 +11,7 @@ export const round2 = (v) => Math.round((Number(v) + Number.EPSILON) * 100) / 10
 export function downloadCsv(columns, rows, filename) {
   const header = columns.map(([h]) => csvCell(h)).join(',');
   const body = rows.map((r) => columns.map(([, fn]) => csvCell(fn(r))).join(','));
-  const blob = new Blob(['﻿' + [header, ...body].join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return saveCsvText([header, ...body].join('\r\n'), filename);
 }
 
 /** Writes an .xlsx with one sheet per { name, data, widths? } entry (empty sheets are skipped). */
@@ -26,7 +23,7 @@ export async function downloadWorkbook(sheets, filename) {
     if (widths) ws['!cols'] = widths.map((w) => ({ wch: w }));
     XLSX.utils.book_append_sheet(wb, ws, name);
   });
-  XLSX.writeFile(wb, filename);
+  return saveWorkbook(XLSX, wb, filename);
 }
 
 export const toObjects = (columns, rows) =>

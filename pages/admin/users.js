@@ -287,6 +287,7 @@ function UsersContent() {
             canDeleteOrderItem: selectedRole.canDeleteOrderItem !== false,
             canDecrementOrderItem: selectedRole.canDecrementOrderItem !== false,
             canPrintOrder: selectedRole.canPrintOrder !== false,
+            canSettlePayment: selectedRole.canSettlePayment !== false,
             canOpenCashDrawer: selectedRole.canOpenCashDrawer === true,
             canAutoOpenCashDrawer: selectedRole.canAutoOpenCashDrawer !== false,
             canViewCashDrawerHistory: selectedRole.canViewCashDrawerHistory === true,
@@ -326,6 +327,7 @@ function UsersContent() {
       canDeleteOrderItem: true,
       canDecrementOrderItem: true,
       canPrintOrder: true,
+      canSettlePayment: true,
       canOpenCashDrawer: false,
       canAutoOpenCashDrawer: true,
       canViewCashDrawerHistory: false
@@ -639,6 +641,17 @@ function UsersContent() {
                           <div className="perm-info">
                             <span className="perm-name">Print Orders</span>
                             <p className="perm-desc" style={{ fontSize: '10px', color: '#94a3b8', margin: '2px 0 0' }}>Allow print buttons and print station</p>
+                          </div>
+                        </div>
+
+                        <div
+                          className={`perm-chip ${selectedRole.canSettlePayment !== false ? 'active' : ''} ${!isAdmin ? 'read-only' : ''}`}
+                          onClick={() => isAdmin && setSelectedRole({...selectedRole, canSettlePayment: selectedRole.canSettlePayment === false ? true : false})}
+                        >
+                          <div className="perm-toggle"></div>
+                          <div className="perm-info">
+                            <span className="perm-name">Settle Payment</span>
+                            <p className="perm-desc" style={{ fontSize: '10px', color: '#94a3b8', margin: '2px 0 0' }}>Allow settling kitchen orders from the order type panel</p>
                           </div>
                         </div>
                       </div>

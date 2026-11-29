@@ -1,3 +1,4 @@
+import { saveCsvText, saveWorkbook } from '../../utils/fileExport';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useCurrencyDecimals } from '../../hooks/useCurrencyConfig';
 import api from '../../utils/api';
@@ -158,11 +159,9 @@ export default function PaymentTypeBalanceReport({
       headers.map(csvCell).join(','),
       ...rows.map(r => headers.map(h => csvCell(r[h])).join(','))
     ].join('\n');
-    const a = document.createElement('a');
-    a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csvContent);
-    a.download = `payment_balances_${getLocalDate()}.csv`;
-    a.click();
-    notify('success', 'Payment balances exported to CSV');
+    saveCsvText(csvContent, `payment_balances_${getLocalDate()}.csv`)
+      .then(() => notify('success', 'Payment balances exported to CSV'))
+      .catch(() => notify('error', 'Failed to export CSV'));
   };
 
   const handleExportExcel = async () => {
@@ -172,7 +171,7 @@ export default function PaymentTypeBalanceReport({
       const ws = XLSX.utils.json_to_sheet(exportRows());
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Payment Balances');
-      XLSX.writeFile(wb, `payment_balances_${getLocalDate()}.xlsx`);
+      await saveWorkbook(XLSX, wb, `payment_balances_${getLocalDate()}.xlsx`);
       notify('success', 'Payment balances exported to Excel');
     } catch (e) {
       console.error('Excel export error:', e);

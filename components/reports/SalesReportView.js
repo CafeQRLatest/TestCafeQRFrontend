@@ -1,3 +1,4 @@
+import { saveCsvText, saveWorkbook } from '../../utils/fileExport';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useCurrencyDecimals } from '../../hooks/useCurrencyConfig';
 import { downloadCsv, downloadWorkbook, toObjects, columnWidths, groupSum, num } from '../../utils/gstExport';
@@ -264,10 +265,8 @@ export default function SalesReportView({
   const exportCSV = (headers, rows, filename) => {
     if (!rows.length) return notify('error', 'No data to export');
     const csv = [headers.join(','), ...rows].join('\n');
-    const a = document.createElement('a');
-    a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
-    a.download = `${filename}_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
+    saveCsvText(csv, `${filename}_${new Date().toISOString().slice(0, 10)}.csv`)
+      .catch(() => notify('error', 'CSV export failed'));
   };
 
   const exportExcel = async (data, sheetName, filename) => {
@@ -277,7 +276,7 @@ export default function SalesReportView({
       const ws = XLSX.utils.json_to_sheet(data);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, sheetName);
-      XLSX.writeFile(wb, `${filename}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      await saveWorkbook(XLSX, wb, `${filename}_${new Date().toISOString().slice(0, 10)}.xlsx`);
     } catch {
       notify('error', 'Excel export failed');
     }
