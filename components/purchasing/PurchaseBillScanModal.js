@@ -291,7 +291,7 @@ export default function PurchaseBillScanModal({
               invoiceUnit: res.invoiceUnit,
             };
           })(),
-          unitPrice: it.unitPrice || 0,
+          unitPrice: it.unitPrice > 0 ? it.unitPrice : '', // blank = price not read; user must enter it
           taxRate: it.taxRate || 0,
           lineTotal: it.lineTotal || (it.quantity * it.unitPrice),
           oldCostPrice: matchedProduct?.costPrice || 0,
@@ -459,7 +459,7 @@ export default function PurchaseBillScanModal({
       confidence: 'NEW',
       quantity: 1,
       unitOfMeasure: 'units',
-      unitPrice: 0,
+      unitPrice: '',
       taxRate: 0,
       lineTotal: 0,
       oldCostPrice: 0,
@@ -575,6 +575,11 @@ export default function PurchaseBillScanModal({
     !l.uomMatched && !(l.productId && l.productId !== '__NEW__')
   );
 
+  // A selected line with a blank / non-numeric price must not be silently treated as 0.
+  const lineMissingPrice = (lines) => lines.find(l =>
+    l.unitPrice === '' || l.unitPrice == null || !Number.isFinite(Number(l.unitPrice))
+  );
+
   // Option A: Populate PO Form
   const handleApplyToPurchaseOrder = async () => {
     const activeLines = billItems.filter(l => l.selected);
@@ -582,6 +587,8 @@ export default function PurchaseBillScanModal({
       toast('Please select at least one item from the bill', 'error');
       return;
     }
+    // No price check here: the PO form can be saved as a draft without prices.
+    // The form enforces prices when the order is confirmed or completed.
     const missingUom = lineMissingUom(activeLines);
     if (missingUom) {
       toast(`Choose a UOM for "${missingUom.billName}" (bill unit: ${missingUom.invoiceUnit || 'not printed'})`, 'error');
@@ -612,7 +619,8 @@ export default function PurchaseBillScanModal({
           productName: l.productName || l.billName,
           isIngredient: l.isIngredient,
           quantity: q,
-          unitPrice: p,
+          // keep a blank price blank so the PO form flags it on confirm/complete
+          unitPrice: Number.isFinite(parseFloat(l.unitPrice)) ? p : '',
           unitOfMeasure: l.unitOfMeasure,
           taxRate: t,
           taxAmount: taxAmt,
@@ -657,6 +665,11 @@ export default function PurchaseBillScanModal({
     const missingUom = lineMissingUom(activeLines);
     if (missingUom) {
       toast(`Choose a UOM for "${missingUom.billName}" (bill unit: ${missingUom.invoiceUnit || 'not printed'})`, 'error');
+      return;
+    }
+    const missingPrice = lineMissingPrice(activeLines);
+    if (missingPrice) {
+      toast(`Enter a cost price for "${missingPrice.productName || missingPrice.billName}"`, 'error');
       return;
     }
 
