@@ -17,3 +17,12 @@ export function getPosChannel({ isTakeawayOrder, isDeliveryOrder, isCounter } = 
   if (isTakeawayOrder === undefined && isDeliveryOrder === undefined) return 'TAKEAWAY';
   return 'TABLE';
 }
+
+/**
+ * True unless the product's hiddenChannels (enum names) includes the channel.
+ * Missing/null hiddenChannels means visible on every channel.
+ */
+export function isProductVisibleOnChannel(product, channel) {
+  const hidden = product?.hiddenChannels;
+  return !(Array.isArray(hidden) && hidden.includes(channel));
+}

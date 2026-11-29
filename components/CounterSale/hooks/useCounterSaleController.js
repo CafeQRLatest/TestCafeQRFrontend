@@ -19,6 +19,7 @@ import useOrderSubmission from './useOrderSubmission';
 import { saveCustomer, fetchProducts, fetchOrderedCategories } from '../services/counterSaleApi';
 import { cartKeyFor, withoutDiscounts } from '../domain/cart';
 import { extractUniqueCategories } from '../domain/products';
+import { getPosChannel, isProductVisibleOnChannel } from '../../../utils/productChannels';
 import { applyCategoryOrder } from '../domain/categoryOrder';
 
 export default function useCounterSaleController({
@@ -42,7 +43,7 @@ export default function useCounterSaleController({
   });
 
   const {
-    products,
+    products: allProducts,
     config,
     allCustomers,
     setAllCustomers,
@@ -53,6 +54,16 @@ export default function useCounterSaleController({
     loading,
     loadError
   } = bootstrap;
+
+  const isTakeawayOrder = initialTable?.orderType === 'TAKEAWAY' || router?.query?.mode === 'TAKEAWAY' || (initialTable?.tableNumber === 'COUNTER' && initialTable?.orderType !== 'DELIVERY');
+  const isDeliveryOrder = initialTable?.orderType === 'DELIVERY' || router?.query?.mode === 'DELIVERY';
+  // Same mode flags drive the product channel (COUNTER counts as takeaway).
+  const posChannel = getPosChannel({ isTakeawayOrder, isDeliveryOrder });
+  // Legacy /api/v1/products is not channel-aware: hide products the owner hid on this channel.
+  const products = useMemo(
+    () => (Array.isArray(allProducts) ? allProducts.filter((p) => isProductVisibleOnChannel(p, posChannel)) : allProducts),
+    [allProducts, posChannel]
+  );
 
   const customersEnabled = isCustomersModuleEnabled(config);
   const discountsEnabled = isDiscountModuleEnabled(config);
@@ -208,7 +219,6 @@ export default function useCounterSaleController({
     }
   }, [config]);
 
-  const isTakeawayOrder = initialTable?.orderType === 'TAKEAWAY' || router?.query?.mode === 'TAKEAWAY' || (initialTable?.tableNumber === 'COUNTER' && initialTable?.orderType !== 'DELIVERY');
   const isDineInOrder = !isTakeawayOrder && initialTable?.orderType !== 'DELIVERY';
   const hideKitchenForTakeaway = isTakeawayOrder && config?.takeawayHideKitchenMode === true;
   const hideKitchenForDineIn = isDineInOrder && config?.dineInHideKitchenMode === true;
