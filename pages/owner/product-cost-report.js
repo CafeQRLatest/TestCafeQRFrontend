@@ -111,6 +111,7 @@ function ProductCostReportContent() {
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [exportError, setExportError] = useState('');
   const [showHelp, setShowHelp] = useState(false);
   const [view, setView] = useState('ALL');
   const [newestFirst, setNewestFirst] = useState(true);
@@ -277,18 +278,45 @@ function ProductCostReportContent() {
   ];
 
   const exportCsv = () => {
-    if (!rows.length) return;
+    if (!visibleRows.length) return;
+    setExportError('');
     const head = ['Date', 'Transaction', 'Document #', 'Warehouse', ...(hasVariants ? ['Variant'] : []),
       'Qty', 'Stock After', 'Unit Cost', 'Line Value', 'Cost Before', 'Cost After'];
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = rows.map(r => [
+    // Same rows, filter and order as shown on screen (all pages).
+    const lines = visibleRows.map(r => [
       `${formatTzDate(r.transactionDate, timezone, { format: 'date' })} ${formatTzDate(r.transactionDate, timezone, { format: 'time' })}`,
       typeLabel(r.transactionType), r.documentNo || '', whName(r.warehouseId),
       ...(hasVariants ? [r.variantName || (r.variantId ? 'Variant' : 'Base')] : []),
       r.quantityChange, r.balanceAfter, r.unitCost, r.totalCost, r.costBefore ?? '', r.costAfter ?? '',
     ].map(esc).join(','));
-    saveCsvText([head.map(esc).join(','), ...lines].join('\n'), `product-cost_${(selectedProduct?.name || 'product').replace(/[^a-z0-9]+/gi, '-')}_${dateFrom.slice(0, 10)}_${dateTo.slice(0, 10)}.csv`)
-      .catch((e) => console.error('CSV export failed:', e));
+    const filterLabel = VIEW_FILTERS.find(f => f.key === view)?.label || 'All';
+    const summary = [
+      ['Product Cost Report'],
+      ['Product', selectedProduct?.name || ''],
+      ['Period', `${dateFrom.replace('T', ' ')} to ${dateTo.replace('T', ' ')}`],
+      ['Warehouse', warehouseId ? whName(warehouseId) : 'All Warehouses'],
+      ['Filter', filterLabel],
+      ['Costing Method', METHOD_LABELS[report?.costingMethod] || report?.costingMethod || ''],
+      ['Opening Cost', report?.openingCost ?? ''],
+      ['Closing Cost', report?.closingCost ?? ''],
+      ['Current Cost', report?.currentCost ?? ''],
+      ['Stock In Qty', report?.qtyIn ?? ''],
+      ['Stock In Value', report?.valueIn ?? ''],
+      ['Stock Out Qty', report?.qtyOut ?? ''],
+      ['Stock Out Value', report?.valueOut ?? ''],
+    ].map(r => r.map(esc).join(','));
+    // Totals row aligned under the Qty and Line Value columns.
+    const pad = hasVariants ? 5 : 4;
+    const totals = [`Total (${visibleRows.length} movements)`, ...Array(pad - 1).fill(''),
+      visibleTotals.qty, '', '', visibleTotals.value, '', ''].map(esc).join(',');
+    saveCsvText([...summary, '', head.map(esc).join(','), ...lines, totals].join('\n'), `product-cost_${(selectedProduct?.name || 'product').replace(/[^a-z0-9]+/gi, '-')}_${dateFrom.slice(0, 10)}_${dateTo.slice(0, 10)}.csv`)
+      .catch((e) => {
+        console.error('CSV export failed:', e);
+        // Dismissing the native share sheet rejects with "canceled"; that is not a failure.
+        if (/cancel/i.test(String(e?.message || e))) return;
+        setExportError('Export failed. Please try again.');
+      });
   };
 
   return (
@@ -306,7 +334,7 @@ function ProductCostReportContent() {
           <div className="wh-filter-group">
             <NiceSelect options={warehouseOptions} value={warehouseId} onChange={setWarehouseId} />
           </div>
-          <button className="export-btn" onClick={exportCsv} disabled={!rows.length} title="Export to CSV">
+          <button className="export-btn" onClick={exportCsv} disabled={!visibleRows.length} title="Export to CSV">
             <FaFileCsv /> Export
           </button>
         </div>
@@ -316,6 +344,7 @@ function ProductCostReportContent() {
         )}
 
         {error && <div className="error-box">{error}</div>}
+        {exportError && <div className="error-box" role="alert">{exportError}</div>}
 
         {productId && report && (
           <div className="summary-grid">
