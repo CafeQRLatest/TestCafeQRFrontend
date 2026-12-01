@@ -298,6 +298,7 @@ export async function openCashDrawer({ trigger, reason, order, payment, amount }
       text: '',
       rawPayload: buildDrawerKickBytes(hw),
       jobKind: 'bill',
+      priority: 'immediate', // never wait behind receipt/KOT jobs in the print queue
       jobId: `cash-drawer:${clientEventId}`,
       winPrinterNames: hw.printerName ? [hw.printerName] : undefined,
       allowPrompt: false,

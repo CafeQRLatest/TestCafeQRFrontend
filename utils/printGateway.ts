@@ -37,6 +37,12 @@ type Options = {
    * Used for device commands such as the cash drawer kick.
    */
   rawPayload?: Uint8Array;
+  /**
+   * 'immediate' skips the global print queue so a device command (cash drawer kick) is not held
+   * behind receipt/KOT jobs. Only honoured together with `rawPayload`; ignored otherwise.
+   * Transports that cannot be shared (WebUSB, WebSerial, Android Bluetooth) still wait for the queue.
+   */
+  priority?: 'immediate';
 };
 
 function readJsonArray(key: string): string[] {
@@ -296,6 +302,9 @@ export function recordPrintDebugLog(entry: any) {
 
 /** Public API: queued printing (never drops a job). */
 export function printUniversal(opts: Options) {
+  if (opts.priority === 'immediate' && opts.rawPayload) {
+    return printImmediate(opts);
+  }
   const normalizedOpts = normalizePrintOptions(opts);
   const numCopies = Math.max(1, Number(opts.copies || 1));
   const job = printChain.then(async () => {
@@ -344,6 +353,28 @@ export function printUniversal(opts: Options) {
   return job;
 }
 
+/** Queue-bypassing path for raw device commands (cash drawer kick). Never touches `printChain`. */
+async function printImmediate(opts: Options) {
+  try {
+    const res = await printUniversalNow(opts);
+    recordPrintDebugLog({
+      jobKind: opts.jobKind || 'bill',
+      via: res?.via || 'unknown',
+      status: 'SUCCESS',
+      textSnippet: '[raw device command]',
+    });
+    return res;
+  } catch (error: any) {
+    recordPrintDebugLog({
+      jobKind: opts.jobKind || 'bill',
+      via: 'error',
+      status: 'ERROR',
+      error: error?.message || String(error),
+      textSnippet: '[raw device command]',
+    });
+    throw error;
+  }
+}
 
 async function printUniversalNow(opts: Options) {
   const jobKind: 'bill' | 'kot' | 'invoice' = opts.jobKind === 'kot'
@@ -655,6 +686,9 @@ async function printUniversalNow(opts: Options) {
         }
       }
 
+      // Bluetooth is a single shared socket: an immediate job must not interleave with queued prints.
+      if (opts.priority === 'immediate' && (finalBtTargets.length > 0 || !hasExplicitTarget)) await printChain;
+
       // Execute Bluetooth prints
       if (finalBtTargets.length > 0) {
         for (const address of finalBtTargets) {
@@ -721,6 +755,9 @@ async function printUniversalNow(opts: Options) {
     if (wantsWinspool) {
       return await printWinspool(opts);
     }
+
+    // WebUSB / WebSerial are exclusive-access: an immediate job waits for queued prints here.
+    if (opts.priority === 'immediate' && (n.usb || n.serial)) await printChain;
 
     // 2) WebUSB
     if (n.usb) {
