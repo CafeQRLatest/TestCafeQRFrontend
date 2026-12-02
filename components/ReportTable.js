@@ -15,7 +15,52 @@ export default function ReportTable({
   expandedRowId = null,
   expandedRowContent = null
 }) {
+  const renderCell = (col, row, rowIdx) => (col.render ? col.render(row, rowIdx) : row[col.key]);
+
+  // Phone layout: the first column is the card title, columns with a label become label/value pairs,
+  // and label-less columns (row actions) go in a footer. The table itself is hidden on phones.
+  // A column flagged `cardTitle: true` becomes the card title; otherwise the first column does.
+  const firstCol = columns.find(c => c.cardTitle) || columns[0];
+  const restCols = columns.filter(c => c !== firstCol);
+  const pairCols = restCols.filter(c => c.label);
+  const actionCols = restCols.filter(c => !c.label);
+
   return (
+    <>
+    <div className="rt-cards">
+      {data.length > 0 ? data.map((row, rowIdx) => {
+        const rowId = row.id || rowIdx;
+        return (
+          <div className="rt-card" key={rowId}>
+            {firstCol && <div className="rt-card-head">{renderCell(firstCol, row, rowIdx)}</div>}
+            {pairCols.length > 0 && (
+              <div className="rt-card-grid">
+                {pairCols.map((col, i) => (
+                  <div className="rt-card-cell" key={col.key || i}>
+                    <span className="rt-card-label">{col.label}</span>
+                    <div className="rt-card-value">{renderCell(col, row, rowIdx)}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {actionCols.length > 0 && (
+              <div className="rt-card-actions">
+                {actionCols.map((col, i) => <div key={col.key || i}>{renderCell(col, row, rowIdx)}</div>)}
+              </div>
+            )}
+            {expandedRowId && expandedRowContent && expandedRowId === rowId && (
+              <div className="rt-card-expanded">{expandedRowContent(row)}</div>
+            )}
+          </div>
+        );
+      }) : (
+        <div className="empty-cell rt-card">
+          <div className="empty-icon">{emptyIcon || <FaInbox />}</div>
+          <h3>{emptyTitle}</h3>
+          <p>{emptyText}</p>
+        </div>
+      )}
+    </div>
     <div className="table-container">
       <table className="premium-table">
         <thead>
@@ -72,6 +117,23 @@ export default function ReportTable({
           </tfoot>
         )}
       </table>
+    </div>
+
+      <style jsx>{`
+        .rt-cards { display: none; }
+        @media (max-width: 768px) {
+          .table-container { display: none; }
+          .rt-cards { display: flex; flex-direction: column; gap: 10px; }
+          .rt-card { background: white; border: 1px solid #e2e8f0; border-left: 4px solid ${accentColor || '#f97316'}; border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; box-shadow: 0 2px 10px rgba(0,0,0,0.03); }
+          .rt-card-head { font-size: 14px; font-weight: 800; color: #0f172a; min-width: 0; word-break: break-word; }
+          .rt-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; padding-top: 10px; border-top: 1px solid #f1f5f9; }
+          .rt-card-cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+          .rt-card-label { font-size: 10px; font-weight: 800; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; }
+          .rt-card-value { font-size: 13px; font-weight: 600; color: #1e293b; min-width: 0; word-break: break-word; }
+          .rt-card-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 10px; border-top: 1px solid #f1f5f9; }
+          .rt-card-expanded { overflow-x: auto; border-top: 1px solid #f1f5f9; padding-top: 10px; }
+        }
+      `}</style>
 
       <style jsx>{`
         .table-container {
@@ -149,6 +211,6 @@ export default function ReportTable({
           color: #0f172a;
         }
       `}</style>
-    </div>
+    </>
   );
 }

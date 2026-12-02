@@ -803,15 +803,15 @@ function ProgramsTab() {
                 const redeem = p.redemptionRule;
                 return (
                   <tr key={p.id} className="po-row">
-                    <td>
+                    <td data-label="Program">
                       <span className="po-code-cell" onClick={() => openEdit(p)}>{p.name}</span>
                     </td>
-                    <td>
+                    <td data-label="Description">
                       <span style={{ fontSize: '12.5px', color: p.description ? '#475569' : '#94a3b8' }}>
                         {p.description || '—'}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Branch">
                       {isClientWide ? (
                         <span className="status-badge-po" style={{ color: '#7c3aed', backgroundColor: '#f5f3ff', borderColor: '#ddd6fe', fontSize: '11px' }}>
                           All Branches
@@ -822,12 +822,12 @@ function ProgramsTab() {
                         </span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Earn rule">
                       <span style={{ fontSize: '12.5px', fontWeight: '600', color: '#1e293b' }}>
                         {earn ? <>Spend {currencySymbol}{fmtNum(earn.spendAmount)} ➔ Earn {pts(earn.earnPoints)}</> : '—'}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Redemption rule"><div className="po-cell-group">
                       <span style={{ fontSize: '12.5px', fontWeight: '600', color: '#1e293b' }}>
                         {redeem ? <>{pts(redeem.pointsRequired)} ➔ {currencySymbol}{fmtNum(redeem.discountAmount)} off</> : '—'}
                       </span>
@@ -841,8 +841,9 @@ function ProgramsTab() {
                           Min {redeem.minPoints} pts
                         </span>
                       )}
+                      </div>
                     </td>
-                    <td>
+                    <td data-label="Status">
                       {isActive ? (
                         <span className="status-badge-po" style={{ color: '#059669', backgroundColor: '#ecfdf5', borderColor: '#a7f3d0' }}>
                           Active
@@ -853,7 +854,7 @@ function ProgramsTab() {
                         </span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Default">
                       {isDefault ? (
                         <span className="status-badge-po" style={{ color: '#c2410c', backgroundColor: '#ffedd5', borderColor: '#fed7aa' }}>
                           Default
@@ -862,7 +863,7 @@ function ProgramsTab() {
                         <span style={{ color: '#94a3b8', fontSize: '13px' }}>—</span>
                       )}
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td className="po-actions-cell" style={{ textAlign: 'right' }}>
                       {Boolean(p.isClientWide ?? p.is_client_wide) && !isSuperAdmin ? (
                         <button
                           type="button"
@@ -1346,8 +1347,8 @@ function CustomerLoyaltyTab() {
                         : cfg.color;
                       return (
                         <tr key={t.id} className="po-row">
-                          <td className="date-cell">{fmtDate(t.createdAt)}</td>
-                          <td>
+                          <td className="date-cell" data-label="Date & time">{fmtDate(t.createdAt)}</td>
+                          <td data-label="Document no">
                             {t.orderId ? (
                               <span
                                 className="po-code-cell"
@@ -1360,17 +1361,17 @@ function CustomerLoyaltyTab() {
                               <span style={{ color: '#94a3b8', fontSize: '12px' }}>—</span>
                             )}
                           </td>
-                          <td>
+                          <td data-label="Program">
                             <span style={{ fontSize: '12px', color: t.programName ? '#475569' : '#94a3b8' }}>
                               {t.programName || '—'}
                             </span>
                           </td>
-                          <td>
+                          <td data-label="Branch">
                             <span style={{ fontSize: '12px', color: t.branchName ? '#475569' : '#94a3b8' }}>
                               {t.branchName || '—'}
                             </span>
                           </td>
-                          <td>
+                          <td data-label="Type">
                             <span
                               className="status-badge-po"
                               style={{
@@ -1382,11 +1383,11 @@ function CustomerLoyaltyTab() {
                               {cfg.label}
                             </span>
                           </td>
-                          <td className="points-cell" style={{ color: amountColor }}>
+                          <td className="points-cell" data-label="Points" style={{ color: amountColor }}>
                             {fmtSign(t.points)} {Math.abs(t.points) === 1 ? 'pt' : 'pts'}
                           </td>
-                          <td className="balance-cell">{pts(t.balanceAfter ?? 0)}</td>
-                          <td className="remarks-cell">{t.remarks || '—'}</td>
+                          <td className="balance-cell" data-label="Balance after">{pts(t.balanceAfter ?? 0)}</td>
+                          <td className="remarks-cell" data-label="Remarks">{t.remarks || '—'}</td>
                         </tr>
                       );
                     })}
@@ -2866,6 +2867,39 @@ function LoyaltyContent() {
         .points-cell { font-weight: 800; font-size: 13.5px; }
         .balance-cell { font-weight: 700; color: #0f172a; }
         .remarks-cell { color: #64748b; font-size: 12px; }
+
+        /* Phones: stack toolbars and turn both tables into one card per row */
+        @media (max-width: 768px) {
+          .loyalty-page { padding: 16px 16px 40px; }
+
+          .po-toolbar-card { padding: 10px 12px; }
+          .po-toolbar-card > * { min-width: 0; }
+          .po-toolbar-left { width: 100%; max-width: 100%; overflow-x: auto; }
+          .compact-search-wrap { flex: 1 1 100%; max-width: none; min-width: 0; }
+          .header-tabs-bar { width: 100%; }
+          .header-tab-btn { flex: 1 1 0; justify-content: center; min-width: 0; }
+
+          .po-summary-strip { padding: 12px; }
+          .strip-left { min-width: 0; }
+          .strip-stats { width: 100%; }
+          .strip-stat-box { flex: 1 1 calc(50% - 5px); min-width: 0; }
+
+          .po-table-wrap { background: transparent; border: none; box-shadow: none; overflow: visible; }
+          .po-table, .po-table tbody { display: block; width: 100%; }
+          .po-table thead { display: none; }
+          .po-row { display: block; background: #ffffff; border: 1px solid #e2e8f0; border-left: 4px solid #f97316; border-radius: 14px; padding: 4px 14px; margin-bottom: 10px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03); }
+          .po-row:hover { background: #ffffff; }
+          .po-row td { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid #f1f5f9; text-align: right; min-width: 0; word-break: break-word; }
+          .po-row td::before { content: attr(data-label); flex-shrink: 0; font-size: 10px; font-weight: 800; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; text-align: left; }
+          .po-row td .po-cell-group { text-align: right; min-width: 0; }
+          .po-row td.po-actions-cell { justify-content: flex-end; }
+          .po-row td.po-actions-cell::before { content: none; }
+
+          .modal-overlay { padding: 12px; }
+          .modal-body { padding: 16px; }
+          .form-row { flex-wrap: wrap; }
+          .form-row > * { min-width: 0; }
+        }
       `}</style>
     </div>
   );

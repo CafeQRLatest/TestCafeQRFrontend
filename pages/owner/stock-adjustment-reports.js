@@ -476,7 +476,7 @@ function AdjustmentReportContent() {
         /* Filters Bar */
         .filters-bar { background: white; border-radius: 16px; padding: 14px 20px; border: 1px solid #edf2f7; border-top: 3px solid #f97316; display: flex; align-items: center; gap: 12px; margin-bottom: 20px; box-shadow: 0 4px 20px rgba(0,0,0,0.02); flex-wrap: nowrap; overflow-x: auto; }
         .search-box { position: relative; width: 320px; flex-shrink: 0; margin-left: auto; }
-        .search-box .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #f97316; font-size: 13px; }
+        .search-box :global(.search-icon) { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #f97316; font-size: 13px; }
         .search-box input { width: 100%; background: #f8fafc; border: 1px solid #e2e8f0; padding: 8px 12px 8px 36px; border-radius: 10px; font-size: 12px; font-weight: 600; color: #1e293b; transition: 0.2s; box-sizing: border-box; }
         .search-box input:focus { outline: none; border-color: #f97316; background: white; box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.15); }
 
@@ -484,6 +484,14 @@ function AdjustmentReportContent() {
         .h-filter-sep { font-size: 12px; font-weight: 700; color: #94a3b8; text-transform: lowercase; }
 
         .wh-filter-group { flex-shrink: 0; min-width: 170px; }
+        @media (max-width: 768px) {
+          .filters-bar { flex-wrap: wrap; overflow-x: visible; padding: 12px; gap: 10px; }
+          .hist-dates { flex-direction: column; align-items: stretch; width: 100%; flex-shrink: 1; gap: 6px; }
+          .hist-dates > :global(.premium-dt-picker) { width: 100%; min-width: 0; }
+          .h-filter-sep { text-align: center; }
+          .wh-filter-group { flex: 1 1 100%; min-width: 0; }
+          .search-box { flex: 1 1 100%; width: 100%; min-width: 0; margin-left: 0; }
+        }
 
         .mono-id { font-size: 13px; font-weight: 900; color: #f97316; font-family: 'SF Mono', 'Menlo', monospace; }
         .dt-cell { display: flex; flex-direction: column; gap: 2px; }

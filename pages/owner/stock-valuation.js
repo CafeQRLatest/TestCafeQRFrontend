@@ -332,8 +332,9 @@ function ValuationContent() {
               render: (item) => <span className="sku-code">{item.sku && item.sku !== '—' ? `#${item.sku}` : '—'}</span> 
             },
             { 
-              key: 'productName', 
-              label: 'ITEM NAME', 
+              key: 'productName',
+              label: 'ITEM NAME',
+              cardTitle: true,
               render: (item) => (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                   <span className="product-name-cell">{item.productName}</span>
@@ -454,6 +455,18 @@ function ValuationContent() {
         .pct-bar-track { height: 6px; width: 80px; background: #e2e8f0; border-radius: 3px; overflow: hidden; flex-shrink: 0; }
         .pct-bar { height: 100%; background: linear-gradient(90deg, #10b981, #34d399); border-radius: 3px; transition: width 0.5s ease-out; }
         .pct-text { font-size: 12px; font-weight: 800; color: #475569; min-width: 44px; text-align: right; }
+
+        @media (max-width: 768px) {
+          .toolbar { flex-direction: column; align-items: stretch; gap: 12px; margin-bottom: 16px; }
+          .toolbar-left { flex-direction: column; align-items: stretch; gap: 12px; width: 100%; }
+          .wh-select-wrap { min-width: 0; width: 100%; }
+          .credit-mode-slider { width: 100%; overflow-x: auto; }
+          .slider-btn { padding: 8px 12px; font-size: 12px; flex: 0 0 auto; }
+          .search-wrapper { max-width: none; min-width: 0; width: 100%; flex: 1 1 auto; }
+          .pagination-bar { gap: 8px; }
+          .pg-btn { padding: 9px 14px; }
+          .pg-info { font-size: 12px; text-align: center; }
+        }
 
         .empty-state { padding: 60px 0; text-align: center; color: #94a3b8; }
         .loading-state-premium { height: 100vh; display: flex; align-items: center; justify-content: center; font-weight: 800; color: #64748b; }
