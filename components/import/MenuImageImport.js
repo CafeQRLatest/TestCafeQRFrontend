@@ -40,7 +40,32 @@ const getAiParseEndpoint = () => {
   return '/api/ai/parse-menu';
 };
 
+const parseOptionEntry = (option) => {
+  if (typeof option === 'string') {
+    const match = cleanText(option).match(/^([A-Za-z0-9\s.\-()]+?)[\s:\-–—]+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*$/i);
+    if (match) {
+      return { name: cleanText(match[1]), price: toMoney(match[2]) };
+    }
+    return { name: cleanText(option), price: 0 };
+  }
+  const name = cleanText(
+    option?.name || option?.option || option?.label || option?.size || option?.portion || option?.type
+  );
+  const price = toMoney(option?.price ?? option?.amount ?? option?.rate);
+  return { name, price };
+};
+
 const normalizeImportedVariants = (variants) => {
+  if (!variants) return [];
+
+  // Handle plain option map object like { Quarter: 220, Half: 400, Full: 800 }
+  if (!Array.isArray(variants) && typeof variants === 'object') {
+    const entries = Object.entries(variants)
+      .filter(([key, val]) => cleanText(key) && Number.isFinite(Number.parseFloat(val)))
+      .map(([name, price]) => ({ name: cleanText(name), price: toMoney(price) }));
+    return entries.length ? [{ template: 'Size', required: true, options: entries }] : [];
+  }
+
   if (!Array.isArray(variants)) return [];
 
   return variants
@@ -49,15 +74,16 @@ const normalizeImportedVariants = (variants) => {
         variant?.template || variant?.name || variant?.group || variant?.variantGroup,
         'Options'
       ) || 'Options';
+      const rawOptions = variant?.options ?? variant?.choices ?? variant?.values ?? variant?.items;
+      const candidateOptions = Array.isArray(rawOptions)
+        ? rawOptions
+        : (rawOptions && typeof rawOptions === 'object'
+            ? Object.entries(rawOptions).map(([name, price]) => ({ name, price }))
+            : []);
+
       const optionSeen = new Set();
-      const options = (Array.isArray(variant?.options) ? variant.options : [])
-        .map((option) => {
-          const name = cleanText(
-            option?.name || option?.option || option?.label || option?.size || option?.portion || option?.type
-          );
-          const price = toMoney(option?.price ?? option?.amount ?? option?.rate);
-          return { name, price };
-        })
+      const options = candidateOptions
+        .map(parseOptionEntry)
         .filter((option) => {
           if (!option.name) return false;
           const optionKey = keyFor(option.name);
@@ -143,6 +169,21 @@ export default function MenuImageImport({ onClose, onImported, existingItems = [
   };
 
   const compressImage = async (file) => {
+    const renderScaled = (img, maxWidth, quality) => {
+      const canvas = document.createElement('canvas');
+      let width = img.width;
+      let height = img.height;
+      if (width > maxWidth) {
+        height *= maxWidth / width;
+        width = maxWidth;
+      }
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+      return canvas.toDataURL('image/jpeg', quality);
+    };
+
     return new Promise((resolve) => {
       const reader = new FileReader();
       reader.readAsDataURL(file);
@@ -150,19 +191,8 @@ export default function MenuImageImport({ onClose, onImported, existingItems = [
         const img = new Image();
         img.src = e.target.result;
         img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const MAX_WIDTH = 1000;
-          let width = img.width;
-          let height = img.height;
-          if (width > MAX_WIDTH) {
-            height *= MAX_WIDTH / width;
-            width = MAX_WIDTH;
-          }
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL('image/jpeg', 0.7));
+          const primary = renderScaled(img, 1400, 0.78);
+          resolve(primary.length > 2_800_000 ? renderScaled(img, 1000, 0.68) : primary);
         };
       };
     });
@@ -838,3 +868,5 @@ export default function MenuImageImport({ onClose, onImported, existingItems = [
     </CafeQRPopup>
   );
 }
+
+export { normalizeImportedVariants, normalizeImportedItem };
