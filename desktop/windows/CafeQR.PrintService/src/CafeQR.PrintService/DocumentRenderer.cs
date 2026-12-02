@@ -497,6 +497,18 @@ namespace CafeQR.PrintService
             return name;
         }
 
+        private static string BoldIf(bool on, string text) => on ? MODE_BOLD + text + MODE_NO_BOLD : text;
+
+        // Wraps every non-empty line added since `from` in bold.
+        private static void BoldLinesFrom(List<string> lines, int from, bool on)
+        {
+            if (!on) return;
+            for (int i = from; i < lines.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(lines[i])) lines[i] = MODE_BOLD + lines[i] + MODE_NO_BOLD;
+            }
+        }
+
         private static string PickTemplateValue(JObject obj, string[] keys, string fallback = "")
         {
             foreach (var key in keys)
@@ -611,6 +623,8 @@ namespace CafeQR.PrintService
                     return GS + "!" + "\u0011";
                 case "DOUBLE_HEIGHT":
                 case "SIZE_2H":
+                case "ONE_HALF":
+                    // ESC/POS has no 1.5x; double-height keeps the column count.
                     return GS + "!" + "\u0001";
                 case "DOUBLE_WIDTH":
                 case "SIZE_2W":
@@ -1333,6 +1347,25 @@ namespace CafeQR.PrintService
             bool showInstructions = ValueBool(tpl, "showInstructions", true);
             bool showCreatedBy = ValueBool(tpl, "showCreatedBy", false);
 
+            // Per-section bold toggles (KOT template). Defaults match the previous fixed behaviour.
+            bool boldRestaurantName = ValueBool(tpl, "boldRestaurantName", true);
+            bool boldHeader = ValueBool(tpl, "boldHeader", false);
+            bool boldEditedBanner = ValueBool(tpl, "boldEditedBanner", true);
+            bool boldDateTime = ValueBool(tpl, "boldDateTime", false);
+            bool boldOrderNo = ValueBool(tpl, "boldOrderNo", false);
+            bool boldStaff = ValueBool(tpl, "boldStaff", false);
+            bool boldCustomerCount = ValueBool(tpl, "boldCustomerCount", false);
+            bool boldCustomer = ValueBool(tpl, "boldCustomer", false);
+            bool boldInstructions = ValueBool(tpl, "boldInstructions", true);
+            bool boldDailyBillNo = ValueBool(tpl, "boldDailyBillNo", true);
+            bool boldTable = ValueBool(tpl, "boldTable", true);
+            bool boldItemHeader = ValueBool(tpl, "boldItemHeader", false);
+            bool boldItems = ValueBool(tpl, "boldItems", true);
+            bool boldItemNotes = ValueBool(tpl, "boldItemNotes", true);
+            bool boldRemovedTitle = ValueBool(tpl, "boldRemovedTitle", true);
+            bool boldRemovedItems = ValueBool(tpl, "boldRemovedItems", true);
+            bool boldFooter = ValueBool(tpl, "boldFooter", false);
+
             string kotHeader = PickTemplateValue(tpl, new[] { "header", "kotHeader" }, "*** KOT ***");
             string kotFooter = PickTemplateValue(tpl, new[] { "footer", "kotFooter" }, "*** SEND TO KITCHEN ***");
 
@@ -1350,53 +1383,53 @@ namespace CafeQR.PrintService
 
             if (showRestaurantName)
             {
-                int titleScale = IsWideThermalSize(titleSize) ? 2 : 1;
-                foreach (var line in WrapText(restaurantName, Math.Max(8, W / titleScale)))
+                double titleScale = ThermalWidthScale(titleSize);
+                foreach (var line in WrapText(restaurantName, Math.Max(8, (int)(W / titleScale))))
                 {
-                    Add(line, ThermalLineAlignment.Center, titleSize, true);
+                    Add(line, ThermalLineAlignment.Center, titleSize, boldRestaurantName);
                 }
             }
 
             Add(dashes);
             if (!string.IsNullOrWhiteSpace(kotHeader))
             {
-                Add(kotHeader, ThermalLineAlignment.Center, normalSize, true);
+                Add(kotHeader, ThermalLineAlignment.Center, normalSize, boldHeader);
             }
 
             bool isEditedOrder = ValueBool(order, "is_edited", false) || ValueBool(order, "isEdited", false);
             if (isEditedOrder)
             {
-                Add("** EDITED ORDER **", ThermalLineAlignment.Center, normalSize, true);
+                Add("** EDITED ORDER **", ThermalLineAlignment.Center, normalSize, boldEditedBanner);
             }
 
             var orderDate = ParseDate(PickValue(order, new[] { "created_at", "createdAt", "order_date", "orderDate" }), GetTimezoneId(order, config));
             var dateStr = orderDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
             var timeStr = orderDate.ToString("hh:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant();
-            Add(dateStr + " " + timeStr);
-            Add("KOT Ref: " + GetKotReference(order));
+            Add(dateStr + " " + timeStr, ThermalLineAlignment.Left, null, boldDateTime);
+            Add("KOT Ref: " + GetKotReference(order), ThermalLineAlignment.Left, null, boldOrderNo);
 
             var dailyBillNo = PickValue(order, new[] { "dailyBillNo", "daily_bill_no" });
             if (showDailyBillNo && !string.IsNullOrEmpty(dailyBillNo))
             {
-                Add("Daily Bill No: " + dailyBillNo);
+                Add("Daily Bill No: " + dailyBillNo, ThermalLineAlignment.Left, null, boldDailyBillNo);
             }
 
             var staffName = UpdatedByDisplayName(order);
             if (showCreatedBy && !string.IsNullOrEmpty(staffName))
             {
-                Add("Updated by: " + staffName);
+                Add("Updated by: " + staffName, ThermalLineAlignment.Left, null, boldStaff);
             }
 
             var customerCount = PickValue(order, new[] { "number_of_customers", "numberOfCustomers", "numberofcustomers" });
             if (!string.IsNullOrEmpty(customerCount))
             {
-                Add("No. of Customers: " + customerCount);
+                Add("No. of Customers: " + customerCount, ThermalLineAlignment.Left, null, boldCustomerCount);
             }
 
             var customerText = CustomerDisplay(order);
             if (showCustomerDetails && !string.IsNullOrEmpty(customerText))
             {
-                Add("Customer: " + customerText);
+                Add("Customer: " + customerText, ThermalLineAlignment.Left, null, boldCustomer);
             }
 
             var inst = PickValue(order, new[] { "remarks", "special_instructions", "specialInstructions", "instructions", "description" }).Trim();
@@ -1409,7 +1442,7 @@ namespace CafeQR.PrintService
                     if (string.IsNullOrEmpty(trimmed)) continue;
                     foreach (var wrapped in WrapText(trimmed, W))
                     {
-                        Add(wrapped, ThermalLineAlignment.Left, null, true);
+                        Add(wrapped, ThermalLineAlignment.Left, null, boldInstructions);
                     }
                 }
             }
@@ -1419,24 +1452,24 @@ namespace CafeQR.PrintService
             var tableLabel = GetTableHighlightLabel(order);
             if (showTableLabel && !string.IsNullOrEmpty(tableLabel))
             {
-                int tableScale = IsWideThermalSize(tableSize) ? 2 : 1;
-                foreach (var line in WrapText(tableLabel, Math.Max(8, W / tableScale)))
+                double tableScale = ThermalWidthScale(tableSize);
+                foreach (var line in WrapText(tableLabel, Math.Max(8, (int)(W / tableScale))))
                 {
-                    Add(line, ThermalLineAlignment.Center, tableSize, true);
+                    Add(line, ThermalLineAlignment.Center, tableSize, boldTable);
                 }
                 Add(dashes);
             }
 
             if (items.Count > 0)
             {
-                int itemScale = IsWideThermalSize(bodySize) ? 2 : 1;
-                int itemCols = Math.Max(16, W / itemScale);
-                int itemQtyW = itemScale == 2 ? 4 : (layout.PaperMm >= 76 ? 4 : 6);
+                double itemScale = ThermalWidthScale(bodySize);
+                int itemCols = Math.Max(16, (int)(W / itemScale));
+                int itemQtyW = itemScale > 1 ? 4 : (layout.PaperMm >= 76 ? 4 : 6);
                 int itemNameW = Math.Max(8, itemCols - itemQtyW - 1);
 
                 int headerQtyW = layout.PaperMm >= 76 ? 4 : 6;
                 int headerNameW = Math.Max(8, W - headerQtyW - 1);
-                Add(LeftAlign("ITEM", headerNameW) + " " + RightAlign("QTY", headerQtyW), ThermalLineAlignment.Left, normalSize, true);
+                Add(LeftAlign("ITEM", headerNameW) + " " + RightAlign("QTY", headerQtyW), ThermalLineAlignment.Left, normalSize, boldItemHeader);
                 Add(dashes);
                 foreach (var it in items)
                 {
@@ -1447,10 +1480,10 @@ namespace CafeQR.PrintService
                     int precision = QtyPrecision(it.UomPrecision, it.Quantity);
                     string qtyStr = RightAlign(it.Quantity.ToString("F" + precision, CultureInfo.InvariantCulture), itemQtyW);
 
-                    Add(LeftAlign(nameLines[0], itemNameW) + " " + qtyStr, ThermalLineAlignment.Left, bodySize, true);
+                    Add(LeftAlign(nameLines[0], itemNameW) + " " + qtyStr, ThermalLineAlignment.Left, bodySize, boldItems);
                     for (int i = 1; i < nameLines.Count; i++)
                     {
-                        Add(nameLines[i], ThermalLineAlignment.Left, bodySize, true);
+                        Add(nameLines[i], ThermalLineAlignment.Left, bodySize, boldItems);
                     }
 
                     // Item-level kitchen note, bold under the item.
@@ -1458,7 +1491,7 @@ namespace CafeQR.PrintService
                     {
                         foreach (var noteLine in WrapText("  >> " + it.Note, W))
                         {
-                            Add(noteLine, ThermalLineAlignment.Left, bodySize, true);
+                            Add(noteLine, ThermalLineAlignment.Left, bodySize, boldItemNotes);
                         }
                     }
                 }
@@ -1469,8 +1502,8 @@ namespace CafeQR.PrintService
                 int qtyW = 6;
                 int nameW = Math.Max(10, W - (qtyW + 1));
                 Add(dashes);
-                Add("*** REMOVED ITEMS ***", ThermalLineAlignment.Center, normalSize, true);
-                Add(LeftAlign("ITEM", nameW) + " " + RightAlign("QTY", qtyW), ThermalLineAlignment.Left, normalSize, true);
+                Add("*** REMOVED ITEMS ***", ThermalLineAlignment.Center, normalSize, boldRemovedTitle);
+                Add(LeftAlign("ITEM", nameW) + " " + RightAlign("QTY", qtyW), ThermalLineAlignment.Left, normalSize, boldItemHeader);
                 foreach (var ri in removedItems)
                 {
                     var riName = PickValue(ri, new[] { "name", "productName", "product_name", "item_name" }, "Item");
@@ -1483,10 +1516,10 @@ namespace CafeQR.PrintService
                     int precision = QtyPrecision(PickUomPrecision(ri), qtyNum);
                     string qtyStr = RightAlign(qtyNum.ToString("F" + precision, CultureInfo.InvariantCulture), qtyW);
 
-                    Add(LeftAlign("- " + nameLines[0], nameW) + " " + qtyStr, ThermalLineAlignment.Left, normalSize, true);
+                    Add(LeftAlign("- " + nameLines[0], nameW) + " " + qtyStr, ThermalLineAlignment.Left, normalSize, boldRemovedItems);
                     for (int i = 1; i < nameLines.Count; i++)
                     {
-                        Add("  " + nameLines[i], ThermalLineAlignment.Left, normalSize, true);
+                        Add("  " + nameLines[i], ThermalLineAlignment.Left, normalSize, boldRemovedItems);
                     }
                 }
             }
@@ -1494,7 +1527,7 @@ namespace CafeQR.PrintService
             Add(dashes);
             if (!string.IsNullOrWhiteSpace(kotFooter))
             {
-                Add(kotFooter, ThermalLineAlignment.Center, normalSize, true);
+                Add(kotFooter, ThermalLineAlignment.Center, normalSize, boldFooter);
             }
             Add("");
 
@@ -1597,6 +1630,8 @@ namespace CafeQR.PrintService
                 case "DOUBLE_WIDTH_HEIGHT":
                 case "SIZE_2X":
                     return normal * 1.65f;
+                case "ONE_HALF":
+                    return normal * 1.5f;
                 case "DOUBLE_HEIGHT":
                 case "SIZE_2H":
                     return normal * 1.55f;
@@ -1606,6 +1641,13 @@ namespace CafeQR.PrintService
                 default:
                     return normal;
             }
+        }
+
+        // Width multiplier used by the GDI renderer to work out how many characters fit on a line.
+        private static double ThermalWidthScale(string size)
+        {
+            if (string.Equals(size, "ONE_HALF", StringComparison.OrdinalIgnoreCase)) return 1.5;
+            return IsWideThermalSize(size) ? 2 : 1;
         }
 
         private static bool IsWideThermalSize(string size)
@@ -1663,6 +1705,25 @@ namespace CafeQR.PrintService
             bool showInstructions = tpl != null ? ValueBool(tpl, "showInstructions", true) : true;
             bool showCreatedBy = tpl != null ? ValueBool(tpl, "showCreatedBy", false) : false;
 
+            // Per-section bold toggles (KOT template). Defaults match the previous fixed behaviour.
+            bool boldRestaurantName = ValueBool(tpl, "boldRestaurantName", true);
+            bool boldHeader = ValueBool(tpl, "boldHeader", false);
+            bool boldEditedBanner = ValueBool(tpl, "boldEditedBanner", true);
+            bool boldDateTime = ValueBool(tpl, "boldDateTime", false);
+            bool boldOrderNo = ValueBool(tpl, "boldOrderNo", false);
+            bool boldStaff = ValueBool(tpl, "boldStaff", false);
+            bool boldCustomerCount = ValueBool(tpl, "boldCustomerCount", false);
+            bool boldCustomer = ValueBool(tpl, "boldCustomer", false);
+            bool boldInstructions = ValueBool(tpl, "boldInstructions", true);
+            bool boldDailyBillNo = ValueBool(tpl, "boldDailyBillNo", true);
+            bool boldTable = ValueBool(tpl, "boldTable", true);
+            bool boldItemHeader = ValueBool(tpl, "boldItemHeader", false);
+            bool boldItems = ValueBool(tpl, "boldItems", true);
+            bool boldItemNotes = ValueBool(tpl, "boldItemNotes", true);
+            bool boldRemovedTitle = ValueBool(tpl, "boldRemovedTitle", true);
+            bool boldRemovedItems = ValueBool(tpl, "boldRemovedItems", true);
+            bool boldFooter = ValueBool(tpl, "boldFooter", false);
+
             string kotHeader = PickTemplateValue(tpl, new[] { "header", "kotHeader" }, "*** KOT ***");
             string kotFooter = PickTemplateValue(tpl, new[] { "footer", "kotFooter" }, "*** SEND TO KITCHEN ***");
 
@@ -1691,42 +1752,42 @@ namespace CafeQR.PrintService
             
             if (showRestaurantName)
             {
-                lines.Add(MODE_BOLD + GetFontSizeCmd(tFontSize) + restaurantName + SIZE_1X + MODE_NO_BOLD);
+                lines.Add((boldRestaurantName ? MODE_BOLD : MODE_NO_BOLD) + GetFontSizeCmd(tFontSize) + restaurantName + SIZE_1X + MODE_NO_BOLD);
             }
             lines.Add(ESC + "a" + "\u0000"); // ALIGN_LEFT
             lines.Add(WithMargins(dashes, layout));
             if (!string.IsNullOrWhiteSpace(kotHeader))
             {
-                lines.Add(WithMargins(Center(kotHeader, W), layout));
+                lines.Add(BoldIf(boldHeader, WithMargins(Center(kotHeader, W), layout)));
             }
 
             bool isEditedOrder = ValueBool(order, "is_edited", false) || ValueBool(order, "isEdited", false);
             if (isEditedOrder)
             {
                 lines.Add(ESC + "a" + "\x01"); // ALIGN_CENTER
-                lines.Add(MODE_BOLD + Center("** EDITED ORDER **", W) + MODE_NO_BOLD);
+                lines.Add(BoldIf(boldEditedBanner, Center("** EDITED ORDER **", W)));
                 lines.Add(ESC + "a" + "\x00"); // ALIGN_LEFT
             }
 
-            lines.Add(WithMargins(dateStr + " " + timeStr, layout));
-            lines.Add(WithMargins("KOT Ref: " + kotReference, layout));
+            lines.Add(BoldIf(boldDateTime, WithMargins(dateStr + " " + timeStr, layout)));
+            lines.Add(BoldIf(boldOrderNo, WithMargins("KOT Ref: " + kotReference, layout)));
 
             var dailyBillNo = PickValue(order, new[] { "dailyBillNo", "daily_bill_no" });
             if (showDailyBillNo && !string.IsNullOrEmpty(dailyBillNo))
             {
-                lines.Add(WithMargins("Daily Bill No: " + dailyBillNo, layout));
+                lines.Add(BoldIf(boldDailyBillNo, WithMargins("Daily Bill No: " + dailyBillNo, layout)));
             }
 
             var staffName = UpdatedByDisplayName(order);
             if (showCreatedBy && !string.IsNullOrEmpty(staffName))
             {
-                lines.Add(WithMargins("Updated by: " + staffName, layout));
+                lines.Add(BoldIf(boldStaff, WithMargins("Updated by: " + staffName, layout)));
             }
 
             var customerCount = PickValue(order, new[] { "number_of_customers", "numberOfCustomers", "numberofcustomers" });
             if (!string.IsNullOrEmpty(customerCount))
             {
-                lines.Add(WithMargins("No. of Customers: " + customerCount, layout));
+                lines.Add(BoldIf(boldCustomerCount, WithMargins("No. of Customers: " + customerCount, layout)));
             }
 
             var customerText = CustomerDisplay(order);
@@ -1734,7 +1795,7 @@ namespace CafeQR.PrintService
 
             if (showCustomerDetails && !string.IsNullOrEmpty(customerText))
             {
-                lines.Add(WithMargins("Customer: " + customerText, layout));
+                lines.Add(BoldIf(boldCustomer, WithMargins("Customer: " + customerText, layout)));
             }
 
             if (showInstructions && !string.IsNullOrEmpty(inst))
@@ -1747,7 +1808,7 @@ namespace CafeQR.PrintService
                     if (string.IsNullOrEmpty(trimmed)) continue;
                     foreach (var wl in WrapText(trimmed, W))
                     {
-                        lines.Add(WithMargins(MODE_BOLD + wl + MODE_NO_BOLD, layout));
+                        lines.Add(WithMargins(BoldIf(boldInstructions, wl), layout));
                     }
                 }
             }
@@ -1757,7 +1818,7 @@ namespace CafeQR.PrintService
             if (showTableLabel && !string.IsNullOrEmpty(tableLabel))
             {
                 lines.Add(ESC + "a" + "\u0001"); // ALIGN_CENTER
-                lines.Add(MODE_BOLD + GetFontSizeCmd(tFontSize) + tableLabel + SIZE_1X + MODE_NO_BOLD);
+                lines.Add((boldTable ? MODE_BOLD : MODE_NO_BOLD) + GetFontSizeCmd(tFontSize) + tableLabel + SIZE_1X + MODE_NO_BOLD);
                 lines.Add(ESC + "a" + "\u0000"); // ALIGN_LEFT
                 lines.Add(WithMargins(dashes, layout));
             }
@@ -1769,11 +1830,11 @@ namespace CafeQR.PrintService
                 int itemQtyW = itemScale == 2 ? 4 : qtyW;
                 int itemNameW = Math.Max(8, itemCols - itemQtyW - 1);
 
-                lines.Add(WithMargins(LeftAlign("ITEM", nameW) + " " + RightAlign("QTY", qtyW), layout));
+                lines.Add(BoldIf(boldItemHeader, WithMargins(LeftAlign("ITEM", nameW) + " " + RightAlign("QTY", qtyW), layout)));
                 lines.Add(WithMargins(dashes, layout));
 
                 string bodySizeCmd = GetFontSizeCmd(bFontSize);
-                lines.Add(MODE_BOLD + bodySizeCmd);
+                lines.Add((boldItems ? MODE_BOLD : MODE_NO_BOLD) + bodySizeCmd);
                 foreach (var it in items)
                 {
                     string displayName = !string.IsNullOrEmpty(it.VariantName) ? it.Name + " (" + it.VariantName + ")" : it.Name;
@@ -1794,7 +1855,7 @@ namespace CafeQR.PrintService
                     {
                         foreach (var noteLine in WrapText("  >> " + it.Note, W))
                         {
-                            lines.Add(WithMargins(MODE_BOLD + noteLine + MODE_NO_BOLD, layout));
+                            lines.Add(WithMargins(BoldIf(boldItemNotes, noteLine), layout));
                         }
                     }
                 }
@@ -1804,9 +1865,9 @@ namespace CafeQR.PrintService
             if (removedItems.Count > 0)
             {
                 lines.Add(WithMargins(dashes, layout));
-                lines.Add(WithMargins(Center("*** REMOVED ITEMS ***", W), layout));
-                lines.Add(WithMargins(LeftAlign("ITEM", nameW) + " " + RightAlign("QTY", qtyW), layout));
-                lines.Add(MODE_BOLD);
+                lines.Add(BoldIf(boldRemovedTitle, WithMargins(Center("*** REMOVED ITEMS ***", W), layout)));
+                lines.Add(BoldIf(boldItemHeader, WithMargins(LeftAlign("ITEM", nameW) + " " + RightAlign("QTY", qtyW), layout)));
+                lines.Add(boldRemovedItems ? MODE_BOLD : MODE_NO_BOLD);
                 foreach (var ri in removedItems)
                 {
                     var riName = PickValue(ri, new[] { "name", "productName", "product_name", "item_name" }, "Item");
@@ -1831,7 +1892,7 @@ namespace CafeQR.PrintService
             lines.Add(WithMargins(dashes, layout));
             if (!string.IsNullOrWhiteSpace(kotFooter))
             {
-                lines.Add(WithMargins(Center(kotFooter, W), layout));
+                lines.Add(BoldIf(boldFooter, WithMargins(Center(kotFooter, W), layout)));
             }
             lines.Add("");
 
@@ -1941,47 +2002,68 @@ namespace CafeQR.PrintService
             bool is80 = layout.PaperMm >= 76;
             string tFontSize = PickTemplateValue(tpl, new[] { "titleFontSize" }, "DOUBLE");
 
+            // Per-section bold toggles (Final Bill Receipt template). Defaults match the previous fixed behaviour.
+            bool boldRestaurantName = ValueBool(tpl, "boldRestaurantName", true);
+            bool boldAddress = ValueBool(tpl, "boldAddress", false);
+            bool boldPhone = ValueBool(tpl, "boldPhone", false);
+            bool boldFssai = ValueBool(tpl, "boldFssai", false);
+            bool boldTaxId = ValueBool(tpl, "boldTaxId", false);
+            bool boldDateTime = ValueBool(tpl, "boldDateTime", false);
+            bool boldInvoiceNo = ValueBool(tpl, "boldInvoiceNo", false);
+            bool boldOrderType = ValueBool(tpl, "boldOrderType", false);
+            bool boldCustomer = ValueBool(tpl, "boldCustomer", false);
+            bool boldRemarks = ValueBool(tpl, "boldRemarks", false);
+            bool boldDailyBillNo = ValueBool(tpl, "boldDailyBillNo", true);
+            bool boldHeader = ValueBool(tpl, "boldHeader", false);
+            bool boldItemHeader = ValueBool(tpl, "boldItemHeader", false);
+            bool boldItems = ValueBool(tpl, "boldItems", false);
+            bool boldGrossTotal = ValueBool(tpl, "boldGrossTotal", false);
+            bool boldDiscount = ValueBool(tpl, "boldDiscount", false);
+            bool boldSubtotal = ValueBool(tpl, "boldSubtotal", false);
+            bool boldTax = ValueBool(tpl, "boldTax", false);
+            bool boldRoundOff = ValueBool(tpl, "boldRoundOff", false);
+            bool boldGrandTotal = ValueBool(tpl, "boldGrandTotal", true);
+            bool boldFooter = ValueBool(tpl, "boldFooter", false);
+            bool boldBillFooter = ValueBool(tpl, "boldBillFooter", false);
+            bool boldPoweredBy = ValueBool(tpl, "boldPoweredBy", false);
+
             lines.Add(ESC + "a" + "\u0001"); // ALIGN_CENTER
             if (showRestaurantName)
             {
-                lines.Add(MODE_BOLD + GetFontSizeCmd(tFontSize) + restaurantName + SIZE_1X + MODE_NO_BOLD);
+                lines.Add((boldRestaurantName ? MODE_BOLD : MODE_NO_BOLD) + GetFontSizeCmd(tFontSize) + restaurantName + SIZE_1X + MODE_NO_BOLD);
             }
             lines.Add(ESC + "a" + "\u0000"); // ALIGN_LEFT
 
             foreach (var l in WrapText(address, W))
             {
-                lines.Add(WithMargins(Center(l, W), layout));
+                lines.Add(BoldIf(boldAddress, WithMargins(Center(l, W), layout)));
             }
             if (!string.IsNullOrEmpty(phone))
             {
-                lines.Add(WithMargins(Center("Contact No.: " + phone, W), layout));
+                lines.Add(BoldIf(boldPhone, WithMargins(Center("Contact No.: " + phone, W), layout)));
             }
             if (showFssai && !string.IsNullOrEmpty(fssai))
             {
-                lines.Add(WithMargins(Center("FSSAI: " + fssai, W), layout));
+                lines.Add(BoldIf(boldFssai, WithMargins(Center("FSSAI: " + fssai, W), layout)));
             }
             if (showGstBreakdown && !string.IsNullOrEmpty(gstin))
             {
-                lines.Add(WithMargins(Center(taxIdLabel + ": " + gstin, W), layout));
+                lines.Add(BoldIf(boldTaxId, WithMargins(Center(taxIdLabel + ": " + gstin, W), layout)));
             }
             lines.Add(WithMargins(dashes, layout));
-            lines.Add(WithMargins(dateStr + " " + timeStr, layout));
-            if (!string.IsNullOrEmpty(invoiceNo)) lines.Add(WithMargins("Invoice: " + invoiceNo, layout));
-            if (!string.IsNullOrEmpty(billNo)) lines.Add(WithMargins("Bill No: " + billNo, layout));
+            lines.Add(BoldIf(boldDateTime, WithMargins(dateStr + " " + timeStr, layout)));
+            if (!string.IsNullOrEmpty(invoiceNo)) lines.Add(BoldIf(boldInvoiceNo, WithMargins("Invoice: " + invoiceNo, layout)));
+            if (!string.IsNullOrEmpty(billNo)) lines.Add(BoldIf(boldInvoiceNo, WithMargins("Bill No: " + billNo, layout)));
             
             var dailyBillNo = PickValue(bill, new[] { "dailyBillNo", "daily_bill_no" });
             if (string.IsNullOrEmpty(dailyBillNo)) dailyBillNo = PickValue(order, new[] { "dailyBillNo", "daily_bill_no" });
-            if (showDailyBillNo && !string.IsNullOrEmpty(dailyBillNo))
-            {
-                lines.Add(WithMargins("Daily Bill No: " + dailyBillNo, layout));
-            }
             bool hideOrderType = !string.IsNullOrEmpty(posType) && posType.Equals("Others", StringComparison.OrdinalIgnoreCase);
-            if (showTableLabel && !hideOrderType && !string.IsNullOrEmpty(orderType)) lines.Add(WithMargins("Order Type: " + orderType, layout));
+            if (showTableLabel && !hideOrderType && !string.IsNullOrEmpty(orderType)) lines.Add(BoldIf(boldOrderType, WithMargins("Order Type: " + orderType, layout)));
 
             var customerText = CustomerDisplay(order);
             if (showCustomerDetails && !string.IsNullOrEmpty(customerText))
             {
-                lines.Add(WithMargins("Customer: " + customerText, layout));
+                lines.Add(BoldIf(boldCustomer, WithMargins("Customer: " + customerText, layout)));
             }
 
             var remarks = PickValue(order, new[] { "remarks", "special_instructions", "specialInstructions", "instructions", "description" }).Trim();
@@ -1989,14 +2071,22 @@ namespace CafeQR.PrintService
             {
                 foreach (var line in WrapText("Remarks: " + remarks, W))
                 {
-                    lines.Add(WithMargins(line, layout));
+                    lines.Add(BoldIf(boldRemarks, WithMargins(line, layout)));
                 }
+            }
+
+            if (showDailyBillNo && !string.IsNullOrEmpty(dailyBillNo))
+            {
+                lines.Add(WithMargins(dashes, layout));
+                lines.Add(BoldIf(boldDailyBillNo, WithMargins("Daily Bill No: " + dailyBillNo, layout)));
             }
 
             if (!string.IsNullOrEmpty(receiptHeader))
             {
                 lines.Add(WithMargins(dashes, layout));
+                int headerStart = lines.Count;
                 PushWrappedCenteredText(lines, receiptHeader, W, layout);
+                BoldLinesFrom(lines, headerStart, boldHeader);
             }
 
             lines.Add(WithMargins(dashes, layout));
@@ -2008,15 +2098,15 @@ namespace CafeQR.PrintService
             
             if (itemScale == 2)
             {
-                lines.Add(bodySizeCmd + MODE_BOLD + WithMargins(header, layout) + SIZE_1X + MODE_NO_BOLD);
+                lines.Add(bodySizeCmd + (boldItemHeader ? MODE_BOLD : MODE_NO_BOLD) + WithMargins(header, layout) + SIZE_1X + MODE_NO_BOLD);
             }
             else
             {
-                lines.Add(WithMargins(header, layout));
+                lines.Add(BoldIf(boldItemHeader, WithMargins(header, layout)));
             }
             lines.Add(WithMargins(dashes, layout));
 
-            lines.Add(bodySizeCmd);
+            lines.Add((boldItems ? MODE_BOLD : MODE_NO_BOLD) + bodySizeCmd);
 
             foreach (var it in items)
             {
@@ -2039,7 +2129,7 @@ namespace CafeQR.PrintService
                     lines.Add(WithMargins(nameLines[i], layout));
                 }
             }
-            lines.Add(SIZE_1X);
+            lines.Add(SIZE_1X + MODE_NO_BOLD);
 
             lines.Add(WithMargins(dashes, layout));
             decimal itemsGrossTotal = items.Sum(it => it.Price * it.Quantity);
@@ -2053,15 +2143,15 @@ namespace CafeQR.PrintService
 
             if (shouldShowGrossTotal)
             {
-                lines.Add(WithMargins(KvLine(isInclusiveMode ? "Items Total:" : "Gross Total:", FmtRate(itemsGrossTotal), W), layout));
+                lines.Add(BoldIf(boldGrossTotal, WithMargins(KvLine(isInclusiveMode ? "Items Total:" : "Gross Total:", FmtRate(itemsGrossTotal), W), layout)));
             }
             if (totalReduction > 0.01m)
             {
-                lines.Add(WithMargins(KvLine("Discount:", "-" + FmtRate(totalReduction), W), layout));
+                lines.Add(BoldIf(boldDiscount, WithMargins(KvLine("Discount:", "-" + FmtRate(totalReduction), W), layout)));
             }
             if (shouldShowSubtotal)
             {
-                lines.Add(WithMargins(KvLine("Subtotal:", FmtRate(subtotalTaxable), W), layout));
+                lines.Add(BoldIf(boldSubtotal, WithMargins(KvLine("Subtotal:", FmtRate(subtotalTaxable), W), layout)));
             }
             if (showGstBreakdown && oTotalTax > 0.01m)
             {
@@ -2069,34 +2159,40 @@ namespace CafeQR.PrintService
                 {
                     decimal c = Math.Round((oTotalTax / 2m) * 100m) / 100m;
                     decimal s = Math.Round((oTotalTax / 2m) * 100m) / 100m;
-                    lines.Add(WithMargins(KvLine("CGST " + (pricesIncludeTax ? "(incl)" : "") + ":", FmtRate(c), W), layout));
-                    lines.Add(WithMargins(KvLine("SGST " + (pricesIncludeTax ? "(incl)" : "") + ":", FmtRate(s), W), layout));
+                    lines.Add(BoldIf(boldTax, WithMargins(KvLine("CGST " + (pricesIncludeTax ? "(incl)" : "") + ":", FmtRate(c), W), layout)));
+                    lines.Add(BoldIf(boldTax, WithMargins(KvLine("SGST " + (pricesIncludeTax ? "(incl)" : "") + ":", FmtRate(s), W), layout)));
                 }
                 else
                 {
-                    lines.Add(WithMargins(KvLine(taxLabel + " " + (pricesIncludeTax ? "(incl)" : "") + ":", FmtRate(oTotalTax), W), layout));
+                    lines.Add(BoldIf(boldTax, WithMargins(KvLine(taxLabel + " " + (pricesIncludeTax ? "(incl)" : "") + ":", FmtRate(oTotalTax), W), layout)));
                 }
             }
             if (hasRoundOff)
             {
-                lines.Add(WithMargins(KvLine("Round Off:", (roundOff > 0m ? "+" : "") + FmtRate(roundOff), W), layout));
+                lines.Add(BoldIf(boldRoundOff, WithMargins(KvLine("Round Off:", (roundOff > 0m ? "+" : "") + FmtRate(roundOff), W), layout)));
             }
             lines.Add(WithMargins(dashes, layout));
             
             int totalScale = IsWideThermalSize(totalFontSize) ? 2 : 1;
             string totalSizeCmd = GetFontSizeCmd(totalFontSize);
-            lines.Add(MODE_BOLD + totalSizeCmd + WithMargins(KvLineScaled("TOTAL:", FmtRate(oGrandTotal), W, totalScale), layout) + SIZE_1X + MODE_NO_BOLD);
+            lines.Add((boldGrandTotal ? MODE_BOLD : MODE_NO_BOLD) + totalSizeCmd + WithMargins(KvLineScaled("TOTAL:", FmtRate(oGrandTotal), W, totalScale), layout) + SIZE_1X + MODE_NO_BOLD);
             lines.Add(WithMargins(dashes, layout));
 
             if (!string.IsNullOrEmpty(receiptFooter))
             {
+                int footerStart = lines.Count;
                 PushWrappedCenteredText(lines, receiptFooter, W, layout);
+                BoldLinesFrom(lines, footerStart, boldFooter);
             }
             if (!string.IsNullOrEmpty(billFooterText))
             {
+                int bfStart = lines.Count;
                 PushWrappedCenteredText(lines, billFooterText, W, layout);
+                BoldLinesFrom(lines, bfStart, boldBillFooter);
             }
+            int poweredStart = lines.Count;
             PushWrappedCenteredText(lines, "Powered by Cafe QR POS", W, layout);
+            BoldLinesFrom(lines, poweredStart, boldPoweredBy);
             lines.Add("");
 
             return EscposPageSetup(layout) + BuildLogoEscPos(restaurantProfile) + string.Join("\n", lines);

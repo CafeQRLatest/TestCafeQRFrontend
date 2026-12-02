@@ -4,6 +4,7 @@ import { FaPrint, FaUtensils, FaReceipt, FaBarcode } from 'react-icons/fa';
 import { bitmapToPngBase64 } from '../utils/logoBitmap';
 import { UpiQrCodeSvg, buildUpiUri } from '../utils/upiQrGenerator';
 import { buildTaxBreakdown } from '../utils/taxSplit';
+import { isBold } from '../utils/printBoldOptions';
 
 export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
   const currencySymbol = useCurrencySymbol();
@@ -44,6 +45,8 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
   const kotTitleFont = kotTemplate.titleFontSize || kotTemplate.kotTitleFontSize || 'DOUBLE';
   const kotBodyFont = kotTemplate.fontSize || kotTemplate.kotFontSize || 'NORMAL';
   const kotDbFont = kotTemplate.dailyBillNoFontSize || kotTemplate.kotDailyBillNoFontSize || 'NORMAL';
+  const kb = (key) => ({ fontWeight: isBold(kotTemplate, 'kot', key) ? 700 : 400 });
+  const rb = (key) => ({ fontWeight: isBold(receiptTemplate, 'receipt', key) ? 700 : 400 });
   const activeThermalTemplate = activePreview === 'kot' ? kotTemplate : receiptTemplate;
   const paperWidthMm = Number(activeThermalTemplate.widthMm || 58);
   const paperMaxWidth = `${Math.max(230, Math.min(360, Math.round((paperWidthMm / 80) * 310)))}px`;
@@ -63,6 +66,8 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
         return 'font-double';
       case 'DOUBLE_HEIGHT':
         return 'font-double-height';
+      case 'ONE_HALF':
+        return 'font-one-half';
       case 'DOUBLE_WIDTH':
         return 'font-double-width';
       case 'NORMAL':
@@ -123,22 +128,22 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
 
                 {/* Restaurant Name */}
                 {receiptTemplate.showRestaurantName !== false && (
-                  <div className={`restaurant-name ${getFontClass(receiptTitleFont)}`}>
+                  <div className={`restaurant-name ${getFontClass(receiptTitleFont)}`} style={rb('boldRestaurantName')}>
                     MY CAFE RESTAURANT
                   </div>
                 )}
 
                 {/* Restaurant Address & License Info */}
                 <div className="restaurant-details text-center font-small">
-                  <div>123 Gourmet Boulevard, Food District</div>
-                  <div>Phone: +91 98765 43210</div>
+                  <div style={rb('boldAddress')}>123 Gourmet Boulevard, Food District</div>
+                  <div style={rb('boldPhone')}>Phone: +91 98765 43210</div>
                   {receiptTemplate.showFssai !== false && (
-                    <div className="license-info">FSSAI: 12345678901234</div>
+                    <div className="license-info" style={rb('boldFssai')}>FSSAI: 12345678901234</div>
                   )}
                   {receiptTemplate.showGstBreakdown !== false && (() => {
                     const taxLabel = String(config?.tax_label_global || config?.taxLabelGlobal || 'GST').toUpperCase();
                     const taxIdLabel = taxLabel === 'GST' ? 'GSTIN' : taxLabel === 'VAT' ? 'VAT No.' : `${taxLabel} ID`;
-                    return <div className="license-info">{taxIdLabel}: 29AAAAA1111A1Z1</div>;
+                    return <div className="license-info" style={rb('boldTaxId')}>{taxIdLabel}: 29AAAAA1111A1Z1</div>;
                   })()}
                 </div>
 
@@ -146,19 +151,19 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
 
                 {/* Order Details */}
                 <div className="order-meta text-left font-small">
-                  <div>Date: 16/06/2026 02:45 PM</div>
-                  <div>Invoice: INV-2026-0842</div>
-                  <div>Bill No: B-941</div>
+                  <div style={rb('boldDateTime')}>Date: 16/06/2026 02:45 PM</div>
+                  <div style={rb('boldInvoiceNo')}>Invoice: INV-2026-0842</div>
+                  <div style={rb('boldInvoiceNo')}>Bill No: B-941</div>
                   {receiptTemplate.showTableLabel !== false && (
-                    <div className="highlight-line">Order Type: Dine in (Table 5)</div>
+                    <div className="highlight-line" style={rb('boldOrderType')}>Order Type: Dine in (Table 5)</div>
                   )}
                   {receiptTemplate.showCustomerDetails !== false && (
-                    <div className="customer-info">
+                    <div className="customer-info" style={rb('boldCustomer')}>
                       Customer: John Doe (+91 99999 88888)
                     </div>
                   )}
                   {receiptTemplate.showRemarks !== false && (
-                    <div className="remarks-info" style={{ color: '#0f172a', fontWeight: 600 }}>
+                    <div className="remarks-info" style={{ color: '#0f172a', ...rb('boldRemarks') }}>
                       Remarks: Less spicy, pack extra mint chutney
                     </div>
                   )}
@@ -167,7 +172,7 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
                 {receiptTemplate.showDailyBillNo !== false && (
                   <>
                     <div className="receipt-divider">- - - - - - - - - - - - - - - - - - - -</div>
-                    <div className={`text-left highlight-line ${getFontClass(receiptDbFont)}`}>
+                    <div className={`text-left highlight-line ${getFontClass(receiptDbFont)}`} style={rb('boldDailyBillNo')}>
                       Daily Bill No: #042
                     </div>
                   </>
@@ -177,7 +182,7 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
 
                 {/* Header Custom Text */}
                 {receiptHeader && (
-                  <div className="custom-header-text text-center">
+                  <div className="custom-header-text text-center" style={rb('boldHeader')}>
                     {receiptHeader}
                   </div>
                 )}
@@ -187,7 +192,7 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
                 )}
 
                 {/* Items Table Header */}
-                <div className="items-table header font-small">
+                <div className="items-table header font-small" style={rb('boldItemHeader')}>
                   <span className="col-item text-left">ITEM</span>
                   <span className="col-qty text-right">QTY</span>
                   <span className="col-rate text-right">RATE</span>
@@ -196,7 +201,7 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
                 <div className="receipt-divider">- - - - - - - - - - - - - - - - - - - -</div>
 
                 {/* Items Table Body */}
-                <div className={`items-list ${getFontClass(receiptBodyFont)}`}>
+                <div className={`items-list ${getFontClass(receiptBodyFont)}`} style={rb('boldItems')}>
                   <div className="items-row">
                     <div className="col-item text-left">
                       Chicken Biryani
@@ -231,34 +236,34 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
 
                 {/* Pricing Calculation Summary */}
                 <div className="totals-summary font-small">
-                  <div className="total-row">
+                  <div className="total-row" style={rb('boldGrossTotal')}>
                     <span>Gross Total:</span>
                     <span>770.00</span>
                   </div>
-                  <div className="total-row">
+                  <div className="total-row" style={rb('boldDiscount')}>
                     <span>Discount:</span>
                     <span>-77.00</span>
                   </div>
-                  <div className="total-row">
+                  <div className="total-row" style={rb('boldSubtotal')}>
                     <span>Subtotal:</span>
                     <span>693.00</span>
                   </div>
 
                   {receiptTemplate.showGstBreakdown !== false && previewTaxRows(34.66).map(t => (
-                    <div className="total-row" key={t.label}>
+                    <div className="total-row" key={t.label} style={rb('boldTax')}>
                       <span>{t.label}:</span>
                       <span>{t.amount.toFixed(2)}</span>
                     </div>
                   ))}
 
-                  <div className="total-row">
+                  <div className="total-row" style={rb('boldRoundOff')}>
                     <span>Round Off:</span>
                     <span>+0.34</span>
                   </div>
 
                   <div className="receipt-divider">- - - - - - - - - - - - - - - - - - - -</div>
 
-                  <div className="grand-total-row">
+                  <div className="grand-total-row" style={rb('boldGrandTotal')}>
                     <span>TOTAL:</span>
                     <span>{currencySymbol}728.00</span>
                   </div>
@@ -268,7 +273,7 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
 
                 {receiptTemplate.showUpiQr !== false && (
                   <div className="upi-qr-preview-section text-center" style={{ margin: '4px 0 2px 0' }}>
-                    <div style={{ fontSize: '11px', fontWeight: '700', letterSpacing: '0.5px', marginBottom: '3px' }}>
+                    <div style={{ fontSize: '11px', ...rb('boldUpiLabel'), letterSpacing: '0.5px', marginBottom: '3px' }}>
                       SCAN & PAY VIA UPI
                     </div>
                     <div style={{ display: 'inline-block', padding: '3px', background: '#ffffff', border: '1px solid #000000' }}>
@@ -291,18 +296,18 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
 
                 {/* Footer Custom Texts */}
                 {receiptFooter && (
-                  <div className="custom-footer-text text-center">
+                  <div className="custom-footer-text text-center" style={rb('boldFooter')}>
                     {receiptFooter}
                   </div>
                 )}
 
                 {config.bill_footer && (
-                  <div className="bill-footer-msg text-center font-small">
+                  <div className="bill-footer-msg text-center font-small" style={rb('boldBillFooter')}>
                     {config.bill_footer}
                   </div>
                 )}
 
-                <div className="powered-by text-center font-small">
+                <div className="powered-by text-center font-small" style={rb('boldPoweredBy')}>
                   Powered by Cafe QR POS
                 </div>
 
@@ -315,7 +320,7 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
 
                 {/* Restaurant Name on KOT */}
                 {kotTemplate.showRestaurantName !== false && (
-                  <div className={`restaurant-name ${getFontClass(kotTitleFont)}`}>
+                  <div className={`restaurant-name ${getFontClass(kotTitleFont)}`} style={kb('boldRestaurantName')}>
                     MY CAFE RESTAURANT
                   </div>
                 )}
@@ -324,7 +329,7 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
 
                 {/* KOT Custom Header */}
                 {kotHeader && (
-                  <div className="custom-header-text text-center">
+                  <div className="custom-header-text text-center" style={kb('boldHeader')}>
                     {kotHeader}
                   </div>
                 )}
@@ -335,13 +340,14 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
 
                 {/* KOT Meta Info */}
                 <div className="order-meta text-left font-small">
-                  <div>Date: 16/06/2026 02:45 PM</div>
-                  <div>Sale Order No: SO-2026-0000348</div>
+                  <div style={kb('boldDateTime')}>Date: 16/06/2026 02:45 PM</div>
+                  <div style={kb('boldOrderNo')}>Sale Order No: SO-2026-0000348</div>
                   {kotTemplate.showCreatedBy === true && (
-                    <div>Created: Cashier Sam</div>
+                    <div style={kb('boldStaff')}>Created: Cashier Sam</div>
                   )}
+                  <div style={kb('boldCustomerCount')}>No. of Customers: 2</div>
                   {kotTemplate.showCustomerDetails !== false && (
-                    <div className="customer-info">
+                    <div className="customer-info" style={kb('boldCustomer')}>
                       Customer: John Doe
                     </div>
                   )}
@@ -350,9 +356,9 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
                 {/* Special Instructions */}
                 {kotTemplate.showInstructions !== false && (
                   <>
-                    <div className="special-instructions text-left font-small">
-                      <div className="inst-label">Instructions:</div>
-                      <div className="inst-content">Make Paneer Butter Masala extra spicy. Naan should be crisp.</div>
+                    <div className="special-instructions text-left font-small" style={kb('boldInstructions')}>
+                      <div className="inst-label" style={kb('boldInstructions')}>Instructions:</div>
+                      <div className="inst-content" style={kb('boldInstructions')}>Make Paneer Butter Masala extra spicy. Naan should be crisp.</div>
                     </div>
                     <div className="receipt-divider">- - - - - - - - - - - - - - - - - - - -</div>
                   </>
@@ -360,7 +366,7 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
 
                 {kotTemplate.showDailyBillNo !== false && (
                   <>
-                    <div className={`text-left highlight-line ${getFontClass(kotDbFont)}`}>
+                    <div className={`text-left highlight-line ${getFontClass(kotDbFont)}`} style={kb('boldDailyBillNo')}>
                       Daily Bill No: #042
                     </div>
                     <div className="receipt-divider">- - - - - - - - - - - - - - - - - - - -</div>
@@ -369,7 +375,7 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
 
                 {/* Table Highlight (KOT Title Font) */}
                 {kotTemplate.showTableLabel !== false && (
-                  <div className={`kot-table-label text-center ${getFontClass(kotTitleFont)}`}>
+                  <div className={`kot-table-label text-center ${getFontClass(kotTitleFont)}`} style={kb('boldTable')}>
                     TABLE: 5
                   </div>
                 )}
@@ -379,7 +385,7 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
                 )}
 
                 {/* KOT Items List Header */}
-                <div className="kot-table-header font-small">
+                <div className="kot-table-header font-small" style={kb('boldItemHeader')}>
                   <span className="col-item text-left">ITEM</span>
                   <span className="col-qty text-right">QTY</span>
                 </div>
@@ -387,8 +393,8 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
                 <div className="receipt-divider">- - - - - - - - - - - - - - - - - - - -</div>
 
                 {/* KOT Items Table Body */}
-                <div className={`kot-items-list ${getFontClass(kotBodyFont)}`}>
-                  <div className="items-row font-bold">
+                <div className={`kot-items-list ${getFontClass(kotBodyFont)}`} style={kb('boldItems')}>
+                  <div className="items-row" style={{ fontWeight: 'inherit' }}>
                     <div className="col-item text-left">
                       Chicken Biryani
                       <span className="item-variant">Double Masala</span>
@@ -396,14 +402,14 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
                     <span className="col-qty text-right">1</span>
                   </div>
 
-                  <div className="items-row font-bold">
+                  <div className="items-row" style={{ fontWeight: 'inherit' }}>
                     <div className="col-item text-left">
                       Paneer Butter Masala
                     </div>
                     <span className="col-qty text-right">2</span>
                   </div>
 
-                  <div className="items-row font-bold">
+                  <div className="items-row" style={{ fontWeight: 'inherit' }}>
                     <div className="col-item text-left">
                       Garlic Naan
                       <span className="item-variant">Butter</span>
@@ -416,7 +422,7 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
 
                 {/* KOT Custom Footer */}
                 {kotFooter && (
-                  <div className="custom-footer-text text-center">
+                  <div className="custom-footer-text text-center" style={kb('boldFooter')}>
                     {kotFooter}
                   </div>
                 )}
@@ -929,6 +935,11 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
           font-size: 17px;
           font-weight: bold;
           letter-spacing: 0.5px;
+        }
+
+        .font-one-half {
+          font-size: 19px;
+          font-weight: bold;
         }
 
         .font-double-height {

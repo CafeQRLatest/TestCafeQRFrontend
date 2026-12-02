@@ -6,6 +6,7 @@
 
 import Cookies from 'js-cookie';
 import api from './api';
+import { boldDefaults, syncBoldToLocalStorage } from './printBoldOptions';
 
 const CACHE_KEY = '__CAFEQR_PRINT_TEMPLATE_CACHED_AT__';
 const CACHE_TTL_MS = 60_000; // 1 minute
@@ -19,6 +20,7 @@ const DEFAULT_KOT_TEMPLATE = {
   showInstructions: true, showCreatedBy: false,
   titleFontSize: 'DOUBLE', fontSize: 'NORMAL', totalFontSize: 'DOUBLE',
   header: '*** KOT ***', footer: '*** SEND TO KITCHEN ***',
+  ...boldDefaults('kot'),
 };
 
 const DEFAULT_RECEIPT_TEMPLATE = {
@@ -33,6 +35,7 @@ const DEFAULT_RECEIPT_TEMPLATE = {
   upiPayeeName: '',
   titleFontSize: 'DOUBLE', fontSize: 'NORMAL', totalFontSize: 'DOUBLE',
   header: '*** TAX INVOICE ***', footer: '* THANK YOU! VISIT AGAIN !! *',
+  ...boldDefaults('receipt'),
 };
 
 function mergeKotTemplate(template) {
@@ -138,6 +141,8 @@ export async function ensurePrintTemplatesSynced(force = false) {
 
     // Sync per-document keys
     syncTemplateToLS('KOT', kot);
+    syncBoldToLocalStorage('kot', kot);
+    syncBoldToLocalStorage('receipt', receipt);
     syncTemplateToLS('RECEIPT', receipt);
 
     // Sync legacy "generic" keys that printUtils.js also reads

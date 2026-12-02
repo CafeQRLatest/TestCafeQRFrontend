@@ -30,6 +30,8 @@ const DEFAULT_LABEL_TEMPLATE = {
   barcodeFormat: 'AUTO',
 };
 import { invalidatePrintTemplateCache } from '../utils/printTemplateSync';
+import { boldDefaults, syncBoldToLocalStorage } from '../utils/printBoldOptions';
+import BoldTextPicker from './BoldTextPicker';
 import api from '../utils/api';
 import {
   connectNativePrintService,
@@ -97,6 +99,7 @@ const DEFAULT_KOT_TEMPLATE = {
   totalFontSize: 'DOUBLE',
   header: '*** KOT ***',
   footer: '*** SEND TO KITCHEN ***',
+  ...boldDefaults('kot'),
 };
 
 const DEFAULT_RECEIPT_TEMPLATE = {
@@ -127,6 +130,7 @@ const DEFAULT_THERMAL_TEMPLATE = {
 
 const FONT_SIZE_OPTIONS = [
   { value: 'NORMAL', label: 'Normal (1x)' },
+  { value: 'ONE_HALF', label: 'Medium (1.5x)' },
   { value: 'DOUBLE_HEIGHT', label: 'Double Height (2H)' },
   { value: 'DOUBLE_WIDTH', label: 'Double Width (2W)' },
   { value: 'DOUBLE', label: 'Double (2x)' },
@@ -256,6 +260,7 @@ const syncThermalTemplateToLocalStorage = (documentKey, template) => {
   localStorage.setItem(`${prefix}TITLE_FONT_SIZE`, template.titleFontSize || 'DOUBLE');
   localStorage.setItem(`${prefix}FONT_SIZE`, template.fontSize || 'NORMAL');
   localStorage.setItem(`${prefix}TOTAL_FONT_SIZE`, template.totalFontSize || 'DOUBLE');
+  syncBoldToLocalStorage(documentKey === 'KOT' ? 'kot' : 'receipt', template);
 };
 
 const profileDefaults = (format = 'THERMAL') => ({
@@ -1486,6 +1491,7 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
                 </label>
               ))}
             </div>
+            <BoldTextPicker kind={documentKey === 'kot' ? 'kot' : 'receipt'} template={template} onChange={update} />
             <div className="form-grid">
               <Field label="Header"><input value={template.header || ''} onChange={(event) => update({ header: event.target.value })} /></Field>
               <Field label="Footer"><input value={template.footer || ''} onChange={(event) => update({ footer: event.target.value })} /></Field>

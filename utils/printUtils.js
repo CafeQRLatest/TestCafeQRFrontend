@@ -2,6 +2,7 @@
 const ESC = "\x1b";
 const GS = "\x1d";
 
+import { readBoldFromLocalStorage } from "./printBoldOptions";
 import { formatTzDate } from './timezoneUtils';
 import { buildUpiUri, buildEscposQrCommands } from './upiQrGenerator';
 import { formatQty } from '../components/CounterSale/domain/quantity';
@@ -62,7 +63,8 @@ function isDisableEscMargins() {
 
 function getFontSizeCmd(size) {
   if (size === 'DOUBLE') return SIZE_2X;
-  if (size === 'DOUBLE_HEIGHT') return SIZE_2H;
+  // ESC/POS only supports whole-number multipliers; 1.5x prints double-height (same column count).
+  if (size === 'DOUBLE_HEIGHT' || size === 'ONE_HALF') return SIZE_2H;
   if (size === 'DOUBLE_WIDTH') return GS + "!" + b(0x10);
   return SIZE_1X;
 }
@@ -537,6 +539,10 @@ export function buildKotText(order, restaurantProfile) {
     const showCreatedBy = getDocumentBool("KOT", "SHOW_CREATED_BY", "PRINT_KOT_SHOW_CREATED_BY", false);
     const kotHeader = getLocalString('PRINT_KOT_HEADER', '*** KOT ***');
     const kotFooter = getLocalString('PRINT_KOT_FOOTER', '*** SEND TO KITCHEN ***');
+    // Per-section bold toggles (Templates & Paper > KOT). Defaults match the previous fixed behaviour.
+    const bold = readBoldFromLocalStorage("kot");
+    const B = (on) => (on ? MODE_BOLD : MODE_NO_BOLD);
+    const wrapBold = (on, text) => (on ? MODE_BOLD + text + MODE_NO_BOLD : text);
 
     const titleScale = (tFontSize === 'DOUBLE' || tFontSize === 'DOUBLE_WIDTH') ? 2 : 1;
     const effTitleW = Math.max(8, Math.floor(W / titleScale));
@@ -545,7 +551,7 @@ export function buildKotText(order, restaurantProfile) {
     if (showRestaurantName) {
       wrapText(restaurantName, effTitleW).forEach((l) => {
         lines.push(
-          MODE_BOLD +
+          B(bold.boldRestaurantName) +
           getFontSizeCmd(tFontSize) +
           withMargins(disableEsc ? center(l, effTitleW) : l, layout) +
           SIZE_1X +
@@ -556,50 +562,50 @@ export function buildKotText(order, restaurantProfile) {
     lines.push(ALIGN_LEFT);
     lines.push(withMargins(dashes(), layout));
     if (kotHeader && kotHeader.trim()) {
-      lines.push(withMargins(center(kotHeader, W), layout));
+      lines.push(wrapBold(bold.boldHeader, withMargins(center(kotHeader, W), layout)));
     }
     const isEditedOrder = Boolean(order?.is_edited || order?.isEdited);
     if (isEditedOrder) {
       lines.push(ALIGN_CENTER);
-      lines.push(MODE_BOLD + center("** EDITED ORDER **", W) + MODE_NO_BOLD);
+      lines.push(wrapBold(bold.boldEditedBanner, center("** EDITED ORDER **", W)));
       lines.push(ALIGN_LEFT);
     }
-    lines.push(withMargins(`${dateStr} ${timeStr}`, layout));
+    lines.push(wrapBold(bold.boldDateTime, withMargins(`${dateStr} ${timeStr}`, layout)));
     // 58mm paper holds 32 columns; wrap the number rather than let clip() cut its suffix off.
     const saleOrderLine = `Sale Order No: ${kotReference}`;
     if (saleOrderLine.length <= layout.innerCols) {
-      lines.push(withMargins(saleOrderLine, layout));
+      lines.push(wrapBold(bold.boldOrderNo, withMargins(saleOrderLine, layout)));
     } else {
-      lines.push(withMargins('Sale Order No:', layout));
-      lines.push(withMargins(kotReference, layout));
+      lines.push(wrapBold(bold.boldOrderNo, withMargins('Sale Order No:', layout)));
+      lines.push(wrapBold(bold.boldOrderNo, withMargins(kotReference, layout)));
     }
     const dailyBillNo = pickValue(order, ["dailyBillNo", "daily_bill_no"], null);
     const updatedByRaw = String(pickValue(order, ["updatedByName", "updated_by_name", "updatedBy", "updated_by"], '')).trim();
     const staffName = updatedByRaw && updatedByRaw.toUpperCase() !== 'SYSTEM' && !updatedByRaw.includes('(customer)') ? updatedByRaw : '';
     if (showCreatedBy && staffName) {
-      lines.push(withMargins(`Updated by: ${staffName}`, layout));
+      lines.push(wrapBold(bold.boldStaff, withMargins(`Updated by: ${staffName}`, layout)));
     }
     const customerCount = pickValue(order, ["number_of_customers", "numberOfCustomers", "numberofcustomers"], null);
     if (customerCount)
-      lines.push(withMargins(`No. of Customers: ${customerCount}`, layout));
+      lines.push(wrapBold(bold.boldCustomerCount, withMargins(`No. of Customers: ${customerCount}`, layout)));
 
     const customerText = customerDisplay(order);
     const inst = extractOrderRemarks(order);
 
-    if (showCustomerDetails && customerText) lines.push(withMargins(`Customer: ${customerText}`, layout));
+    if (showCustomerDetails && customerText) lines.push(wrapBold(bold.boldCustomer, withMargins(`Customer: ${customerText}`, layout)));
     if (showInstructions && inst) {
       lines.push(withMargins(dashes(), layout));
-      lines.push(withMargins(MODE_BOLD + "Instructions:" + MODE_NO_BOLD, layout));
+      lines.push(withMargins(wrapBold(bold.boldInstructions, "Instructions:"), layout));
       inst.split('\n').map(s => s.trim()).filter(Boolean).forEach(line => {
         wrapText(line, W).forEach(wl => {
-          lines.push(withMargins(MODE_BOLD + wl + MODE_NO_BOLD, layout));
+          lines.push(withMargins(wrapBold(bold.boldInstructions, wl), layout));
         });
       });
     }
 
     if (showDailyBillNo && dailyBillNo) {
       lines.push(withMargins(dashes(), layout));
-      lines.push(MODE_BOLD + getFontSizeCmd(dbFontSize) + withMargins(`Daily Bill No: ${dailyBillNo}`, layout) + SIZE_1X + MODE_NO_BOLD);
+      lines.push(B(bold.boldDailyBillNo) + getFontSizeCmd(dbFontSize) + withMargins(`Daily Bill No: ${dailyBillNo}`, layout) + SIZE_1X + MODE_NO_BOLD);
     }
 
     lines.push(withMargins(dashes(), layout));
@@ -610,7 +616,7 @@ export function buildKotText(order, restaurantProfile) {
       lines.push(ALIGN_CENTER);
       wrapText(tableLabel.toUpperCase(), effTableW).forEach((l) => {
         lines.push(
-          MODE_BOLD +
+          B(bold.boldTable) +
           getFontSizeCmd(tFontSize) +
           withMargins(disableEsc ? center(l, effTableW) : l, layout) +
           SIZE_1X +
@@ -627,9 +633,9 @@ export function buildKotText(order, restaurantProfile) {
       const itemQtyW = itemScale === 2 ? 7 : qtyW;
       const itemNameW = Math.max(8, itemCols - itemQtyW - 1);
 
-      lines.push(withMargins(leftAlign("ITEM", nameW) + " " + rightAlign("QTY", qtyW), layout));
+      lines.push(wrapBold(bold.boldItemHeader, withMargins(leftAlign("ITEM", nameW) + " " + rightAlign("QTY", qtyW), layout)));
       lines.push(withMargins(dashes(), layout));
-      lines.push(MODE_BOLD + getFontSizeCmd(bFontSize));
+      lines.push(B(bold.boldItems) + getFontSizeCmd(bFontSize));
       items.forEach((it) => {
         let baseName = it.name || "Item";
         if (it.variant_name) {
@@ -651,9 +657,9 @@ export function buildKotText(order, restaurantProfile) {
         if (itemNote) {
           lines.push(SIZE_1X + MODE_NO_BOLD);
           wrapText(`  >> ${itemNote}`, W).forEach(noteLine => {
-            lines.push(withMargins(MODE_BOLD + noteLine + MODE_NO_BOLD, layout));
+            lines.push(withMargins(wrapBold(bold.boldItemNotes, noteLine), layout));
           });
-          lines.push(MODE_BOLD + getFontSizeCmd(bFontSize));
+          lines.push(B(bold.boldItems) + getFontSizeCmd(bFontSize));
         }
       });
       lines.push(SIZE_1X + MODE_NO_BOLD);
@@ -661,9 +667,9 @@ export function buildKotText(order, restaurantProfile) {
 
     if (removedItems.length) {
       lines.push(withMargins(dashes(), layout));
-      lines.push(withMargins(center("*** REMOVED ITEMS ***", W), layout));
-      lines.push(withMargins(leftAlign("ITEM", nameW) + " " + rightAlign("QTY", qtyW), layout));
-      lines.push(MODE_BOLD);
+      lines.push(wrapBold(bold.boldRemovedTitle, withMargins(center("*** REMOVED ITEMS ***", W), layout)));
+      lines.push(wrapBold(bold.boldItemHeader, withMargins(leftAlign("ITEM", nameW) + " " + rightAlign("QTY", qtyW), layout)));
+      lines.push(B(bold.boldRemovedItems));
       removedItems.forEach((ri) => {
         const riName = ri.name || ri.productName || ri.product_name || ri.item_name || "Item";
         const riVariant = ri.variant_name || ri.variantName || ri.variant_label || null;
@@ -681,7 +687,7 @@ export function buildKotText(order, restaurantProfile) {
 
     lines.push(withMargins(dashes(), layout));
     if (kotFooter && kotFooter.trim()) {
-      lines.push(withMargins(center(kotFooter, W), layout));
+      lines.push(wrapBold(bold.boldFooter, withMargins(center(kotFooter, W), layout)));
     }
     lines.push("");
 
@@ -796,6 +802,17 @@ export function buildReceiptText(order, bill, restaurantProfile) {
     const showGstBreakdown = getDocumentBool("RECEIPT", "SHOW_GST_BREAKDOWN", "PRINT_SHOW_GST_BREAKDOWN", true);
     const showRemarks = getDocumentBool("RECEIPT", "SHOW_REMARKS", "PRINT_SHOW_REMARKS", true);
 
+    // Per-section bold toggles (Templates & Paper > Final Bill Receipt).
+    const bold = readBoldFromLocalStorage("receipt");
+    const B = (on) => (on ? MODE_BOLD : MODE_NO_BOLD);
+    // Wrap every line pushed since `from` in bold.
+    const boldFrom = (from, on) => {
+      if (!on) return;
+      for (let i = from; i < lines.length; i++) {
+        if (lines[i]) lines[i] = MODE_BOLD + lines[i] + MODE_NO_BOLD;
+      }
+    };
+
     const receiptHeader = getLocalString('PRINT_RECEIPT_HEADER', '*** TAX INVOICE ***');
     const receiptFooter = getLocalString('PRINT_RECEIPT_FOOTER', '* THANK YOU! VISIT AGAIN !! *');
     const billFooterEnabled = pickBool(restaurantProfile, ["bill_footer_enabled", "billFooterEnabled"], true);
@@ -819,7 +836,7 @@ export function buildReceiptText(order, bill, restaurantProfile) {
     if (showRestaurantName) {
       wrapText(restaurantName, effTitleW).forEach((l) => {
         lines.push(
-          MODE_BOLD +
+          B(bold.boldRestaurantName) +
           getFontSizeCmd(tFontSize) +
           withMargins(disableEsc ? center(l, effTitleW) : l, layout) +
           SIZE_1X +
@@ -829,45 +846,48 @@ export function buildReceiptText(order, bill, restaurantProfile) {
     }
     lines.push(ALIGN_LEFT);
 
-    wrapText(address, W).forEach((l) => lines.push(withMargins(center(l, W), layout)));
-    if (phone) lines.push(withMargins(center(`Contact No.: ${phone}`, W), layout));
-    if (showFssai && restaurantProfile?.fssai_license) lines.push(withMargins(center(`FSSAI: ${restaurantProfile.fssai_license}`, W), layout));
+    const boldLine = (on, text) => (on ? MODE_BOLD + text + MODE_NO_BOLD : text);
+    wrapText(address, W).forEach((l) => lines.push(boldLine(bold.boldAddress, withMargins(center(l, W), layout))));
+    if (phone) lines.push(boldLine(bold.boldPhone, withMargins(center(`Contact No.: ${phone}`, W), layout)));
+    if (showFssai && restaurantProfile?.fssai_license) lines.push(boldLine(bold.boldFssai, withMargins(center(`FSSAI: ${restaurantProfile.fssai_license}`, W), layout)));
     if (showGstBreakdown && (restaurantProfile?.tax_enabled || restaurantProfile?.tax_enabled === 'true' || restaurantProfile?.gst_enabled || restaurantProfile?.gst_enabled === 'true') && restaurantProfile?.gstin) {
-      lines.push(withMargins(center(`${taxIdLabel}: ${restaurantProfile.gstin}`, W), layout));
+      lines.push(boldLine(bold.boldTaxId, withMargins(center(`${taxIdLabel}: ${restaurantProfile.gstin}`, W), layout)));
     }
     lines.push(withMargins(dashes(), layout));
-    lines.push(withMargins(`${dateStr} ${timeStr}`, layout));
-    if (invoiceNo) lines.push(withMargins(`Invoice: ${invoiceNo}`, layout));
-    if (billNo) lines.push(withMargins(`Bill No: ${billNo}`, layout));
+    lines.push(boldLine(bold.boldDateTime, withMargins(`${dateStr} ${timeStr}`, layout)));
+    if (invoiceNo) lines.push(boldLine(bold.boldInvoiceNo, withMargins(`Invoice: ${invoiceNo}`, layout)));
+    if (billNo) lines.push(boldLine(bold.boldInvoiceNo, withMargins(`Bill No: ${billNo}`, layout)));
     const dailyBillNo = pickValue(bill, ["dailyBillNo", "daily_bill_no"], pickValue(order, ["dailyBillNo", "daily_bill_no"], null));
     const shouldShowType = !restaurantProfile?.posType || String(restaurantProfile.posType).trim().toUpperCase() !== 'OTHERS';
-    if (showTableLabel && orderType && shouldShowType) lines.push(withMargins(`Order Type: ${orderType}`, layout));
+    if (showTableLabel && orderType && shouldShowType) lines.push(boldLine(bold.boldOrderType, withMargins(`Order Type: ${orderType}`, layout)));
 
     const customerText = customerDisplay(order);
     if (showCustomerDetails && customerText) {
-      lines.push(withMargins(`Customer: ${customerText}`, layout));
+      lines.push(boldLine(bold.boldCustomer, withMargins(`Customer: ${customerText}`, layout)));
       const custPts = pickOptionalNumber(order, ["customerLoyaltyPoints", "customer_loyalty_points", "loyaltyPoints", "loyalty_points"])
         ?? (Array.isArray(order?.customers) && order.customers[0]?.loyaltyPoints);
       if (custPts !== null && custPts !== undefined) {
-        lines.push(withMargins(`Loyalty Points: ${custPts} pts`, layout));
+        lines.push(boldLine(bold.boldCustomer, withMargins(`Loyalty Points: ${custPts} pts`, layout)));
       }
     }
 
     const receiptRemarks = extractOrderRemarks(order);
     if (showRemarks && receiptRemarks) {
       wrapText(`Remarks: ${receiptRemarks}`, W).forEach(line => {
-        lines.push(withMargins(line, layout));
+        lines.push(boldLine(bold.boldRemarks, withMargins(line, layout)));
       });
     }
 
     if (showDailyBillNo && dailyBillNo) {
       lines.push(withMargins(dashes(), layout));
-      lines.push(MODE_BOLD + getFontSizeCmd(dbFontSize) + withMargins(`Daily Bill No: ${dailyBillNo}`, layout) + SIZE_1X + MODE_NO_BOLD);
+      lines.push(B(bold.boldDailyBillNo) + getFontSizeCmd(dbFontSize) + withMargins(`Daily Bill No: ${dailyBillNo}`, layout) + SIZE_1X + MODE_NO_BOLD);
     }
 
     if (receiptHeader) {
       lines.push(withMargins(dashes(), layout));
+      const headerStart = lines.length;
       pushWrappedCenteredText(lines, receiptHeader, W, layout);
+      boldFrom(headerStart, bold.boldHeader);
     }
 
     lines.push(withMargins(dashes(), layout));
@@ -876,13 +896,13 @@ export function buildReceiptText(order, bill, restaurantProfile) {
     header += " " + rightAlign("TOTAL", total);
 
     if (itemScale === 2) {
-      lines.push(MODE_BOLD + getFontSizeCmd(bFontSize) + withMargins(header, layout) + SIZE_1X + MODE_NO_BOLD);
+      lines.push(B(bold.boldItemHeader) + getFontSizeCmd(bFontSize) + withMargins(header, layout) + SIZE_1X + MODE_NO_BOLD);
     } else {
-      lines.push(withMargins(header, layout));
+      lines.push(bold.boldItemHeader ? MODE_BOLD + withMargins(header, layout) + MODE_NO_BOLD : withMargins(header, layout));
     }
     lines.push(withMargins(dashes(), layout));
 
-    lines.push(getFontSizeCmd(bFontSize));
+    lines.push(B(bold.boldItems) + getFontSizeCmd(bFontSize));
     items.forEach((it) => {
       const qtyNum = Number(it.quantity || 1);
       const rateNum = Number(it.price || 0);
@@ -897,7 +917,7 @@ export function buildReceiptText(order, bill, restaurantProfile) {
       lines.push(withMargins(row, layout));
       for (let i = 1; i < nameLines.length; i++) lines.push(withMargins(nameLines[i], layout));
     });
-    lines.push(SIZE_1X);
+    lines.push(SIZE_1X + MODE_NO_BOLD);
 
     lines.push(withMargins(dashes(), layout));
     const itemsGrossTotal = items.reduce((s, it) => s + (Number(it.price || 0) * Number(it.quantity || 1)), 0);
@@ -910,7 +930,7 @@ export function buildReceiptText(order, bill, restaurantProfile) {
     const shouldShowSubtotal = oTotalTax > 0.01 || totalReduction > 0.01 || shouldShowGrossTotal;
 
     if (shouldShowGrossTotal) {
-      lines.push(withMargins(kvLine(isInclusiveMode ? "Items Total:" : "Gross Total:", fmtRate(itemsGrossTotal), W), layout));
+      lines.push(boldLine(bold.boldGrossTotal, withMargins(kvLine(isInclusiveMode ? "Items Total:" : "Gross Total:", fmtRate(itemsGrossTotal), W), layout)));
     }
 
     const loyaltyAmt = pickNumber(order, ["loyalty_amount", "loyaltyAmount"], pickNumber(bill, ["loyalty_amount", "loyaltyAmount"], 0));
@@ -918,16 +938,16 @@ export function buildReceiptText(order, bill, restaurantProfile) {
     const generalDisc = Math.max(0, totalReduction - loyaltyAmt);
 
     if (generalDisc > 0.01) {
-      lines.push(withMargins(kvLine("Discount:", "-" + fmtRate(generalDisc), W), layout));
+      lines.push(boldLine(bold.boldDiscount, withMargins(kvLine("Discount:", "-" + fmtRate(generalDisc), W), layout)));
     }
     if (loyaltyAmt > 0.01) {
       const ptsSuffix = redeemPts > 0 ? ` (${redeemPts} pts):` : ":";
-      lines.push(withMargins(kvLine(`Loyalty Disc${ptsSuffix}`, "-" + fmtRate(loyaltyAmt), W), layout));
+      lines.push(boldLine(bold.boldDiscount, withMargins(kvLine(`Loyalty Disc${ptsSuffix}`, "-" + fmtRate(loyaltyAmt), W), layout)));
     } else if (totalReduction > 0.01 && generalDisc <= 0.01) {
-      lines.push(withMargins(kvLine("Discount:", "-" + fmtRate(totalReduction), W), layout));
+      lines.push(boldLine(bold.boldDiscount, withMargins(kvLine("Discount:", "-" + fmtRate(totalReduction), W), layout)));
     }
     if (shouldShowSubtotal) {
-      lines.push(withMargins(kvLine("Subtotal:", fmtRate(subtotalTaxable), W), layout));
+      lines.push(boldLine(bold.boldSubtotal, withMargins(kvLine("Subtotal:", fmtRate(subtotalTaxable), W), layout)));
     }
     if (showGstBreakdown && oTotalTax > 0.01) {
       // Components (names/%) come from Tax Settings; split only when enabled there.
@@ -944,19 +964,19 @@ export function buildReceiptText(order, bill, restaurantProfile) {
       const inclSuffix = isInclusiveOrder ? " (incl)" : "";
       if (breakdown.isSplit) {
         breakdown.summaryLines.forEach((t) => {
-          lines.push(withMargins(kvLine(`${t.label}${inclSuffix}:`, fmtRate(t.amount), W), layout));
+          lines.push(boldLine(bold.boldTax, withMargins(kvLine(`${t.label}${inclSuffix}:`, fmtRate(t.amount), W), layout)));
         });
       } else {
-        lines.push(withMargins(kvLine(`${taxLabel}${inclSuffix}:`, fmtRate(oTotalTax), W), layout));
+        lines.push(boldLine(bold.boldTax, withMargins(kvLine(`${taxLabel}${inclSuffix}:`, fmtRate(oTotalTax), W), layout)));
       }
     }
     if (hasRoundOff) {
-      lines.push(withMargins(kvLine("Round Off:", (roundOff > 0 ? "+" : "") + fmtRate(roundOff), W), layout));
+      lines.push(boldLine(bold.boldRoundOff, withMargins(kvLine("Round Off:", (roundOff > 0 ? "+" : "") + fmtRate(roundOff), W), layout)));
     }
     lines.push(withMargins(dashes(), layout));
     const totalScale = (totalFontSize === 'DOUBLE' || totalFontSize === 'DOUBLE_WIDTH') ? 2 : 1;
     const totalSizeCmd = getFontSizeCmd(totalFontSize);
-    lines.push(MODE_BOLD + totalSizeCmd + withMargins(kvLineScaled("TOTAL:", fmtRate(oGrandTotal), W, totalScale), layout) + SIZE_1X + MODE_NO_BOLD);
+    lines.push(B(bold.boldGrandTotal) + totalSizeCmd + withMargins(kvLineScaled("TOTAL:", fmtRate(oGrandTotal), W, totalScale), layout) + SIZE_1X + MODE_NO_BOLD);
 
     lines.push(withMargins(dashes(), layout));
 
@@ -981,7 +1001,7 @@ export function buildReceiptText(order, bill, restaurantProfile) {
       });
 
       if (upiUri) {
-        lines.push(ALIGN_CENTER + MODE_BOLD + withMargins("SCAN & PAY VIA UPI", layout) + MODE_NO_BOLD);
+        lines.push(ALIGN_CENTER + boldLine(bold.boldUpiLabel, withMargins("SCAN & PAY VIA UPI", layout)));
         const qrCmd = buildEscposQrCommands(upiUri, { is80, moduleSize: is80 ? 6 : 5 });
         const SET_TIGHT_FEED = ESC + "3" + b(8); // Tight 8-dot line feed (~1mm) for post-symbol advance
         const RESET_FEED = ESC + "2";            // Reset to default line spacing (~30 dots)
@@ -989,9 +1009,19 @@ export function buildReceiptText(order, bill, restaurantProfile) {
       }
     }
 
-    if (receiptFooter) pushWrappedCenteredText(lines, receiptFooter, W, layout);
-    if (billFooterText) pushWrappedCenteredText(lines, billFooterText, W, layout);
+    if (receiptFooter) {
+      const footerStart = lines.length;
+      pushWrappedCenteredText(lines, receiptFooter, W, layout);
+      boldFrom(footerStart, bold.boldFooter);
+    }
+    if (billFooterText) {
+      const bfStart = lines.length;
+      pushWrappedCenteredText(lines, billFooterText, W, layout);
+      boldFrom(bfStart, bold.boldBillFooter);
+    }
+    const poweredStart = lines.length;
     pushWrappedCenteredText(lines, "Powered by Cafe QR POS", W, layout);
+    boldFrom(poweredStart, bold.boldPoweredBy);
     lines.push("");
 
     return escposPageSetup(layout) + buildLogoEscPos(restaurantProfile) + lines.join("\n");
