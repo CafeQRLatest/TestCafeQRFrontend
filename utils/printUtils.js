@@ -595,10 +595,12 @@ export function buildKotText(order, restaurantProfile) {
     if (showCustomerDetails && customerText) lines.push(wrapBold(bold.boldCustomer, withMargins(`Customer: ${customerText}`, layout)));
     if (showInstructions && inst) {
       lines.push(withMargins(dashes(), layout));
-      lines.push(withMargins(wrapBold(bold.boldInstructions, "Instructions:"), layout));
+      const remSize = getDocumentString("KOT", "REMARKS_FONT_SIZE", "PRINT_KOT_REMARKS_FONT_SIZE", 'NORMAL');
+      const remW = Math.max(8, Math.floor(W / ((remSize === 'DOUBLE' || remSize === 'DOUBLE_WIDTH') ? 2 : 1)));
+      lines.push(getFontSizeCmd(remSize) + withMargins(wrapBold(bold.boldInstructions, "Instructions:"), layout) + SIZE_1X);
       inst.split('\n').map(s => s.trim()).filter(Boolean).forEach(line => {
-        wrapText(line, W).forEach(wl => {
-          lines.push(withMargins(wrapBold(bold.boldInstructions, wl), layout));
+        wrapText(line, remW).forEach(wl => {
+          lines.push(getFontSizeCmd(remSize) + withMargins(wrapBold(bold.boldInstructions, wl), layout) + SIZE_1X);
         });
       });
     }
@@ -656,8 +658,10 @@ export function buildKotText(order, restaurantProfile) {
         const itemNote = String(it?.description || it?.notes || it?.line_notes || it?.itemNotes || "").trim();
         if (itemNote) {
           lines.push(SIZE_1X + MODE_NO_BOLD);
-          wrapText(`  >> ${itemNote}`, W).forEach(noteLine => {
-            lines.push(withMargins(wrapBold(bold.boldItemNotes, noteLine), layout));
+          const noteSize = getDocumentString("KOT", "ITEM_NOTES_FONT_SIZE", "PRINT_KOT_ITEM_NOTES_FONT_SIZE", 'NORMAL');
+          const noteW = Math.max(8, Math.floor(W / ((noteSize === 'DOUBLE' || noteSize === 'DOUBLE_WIDTH') ? 2 : 1)));
+          wrapText(`  >> ${itemNote}`, noteW).forEach(noteLine => {
+            lines.push(getFontSizeCmd(noteSize) + withMargins(wrapBold(bold.boldItemNotes, noteLine), layout) + SIZE_1X);
           });
           lines.push(B(bold.boldItems) + getFontSizeCmd(bFontSize));
         }
@@ -873,8 +877,10 @@ export function buildReceiptText(order, bill, restaurantProfile) {
 
     const receiptRemarks = extractOrderRemarks(order);
     if (showRemarks && receiptRemarks) {
-      wrapText(`Remarks: ${receiptRemarks}`, W).forEach(line => {
-        lines.push(boldLine(bold.boldRemarks, withMargins(line, layout)));
+      const remSize = getDocumentString("RECEIPT", "REMARKS_FONT_SIZE", "PRINT_REMARKS_FONT_SIZE", 'NORMAL');
+      const remW = Math.max(8, Math.floor(W / ((remSize === 'DOUBLE' || remSize === 'DOUBLE_WIDTH') ? 2 : 1)));
+      wrapText(`Remarks: ${receiptRemarks}`, remW).forEach(line => {
+        lines.push(getFontSizeCmd(remSize) + boldLine(bold.boldRemarks, withMargins(line, layout)) + SIZE_1X);
       });
     }
 

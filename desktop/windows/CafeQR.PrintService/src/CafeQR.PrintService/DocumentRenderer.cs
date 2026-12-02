@@ -1436,13 +1436,15 @@ namespace CafeQR.PrintService
             if (showInstructions && !string.IsNullOrEmpty(inst))
             {
                 Add(dashes);
+                string remarksSize = PickTemplateValue(tpl, new[] { "remarksFontSize" }, "NORMAL");
+                int remarksW = Math.Max(8, (int)(W / ThermalWidthScale(remarksSize)));
                 foreach (var rawLine in inst.Split('\n'))
                 {
                     var trimmed = rawLine.Trim();
                     if (string.IsNullOrEmpty(trimmed)) continue;
-                    foreach (var wrapped in WrapText(trimmed, W))
+                    foreach (var wrapped in WrapText(trimmed, remarksW))
                     {
-                        Add(wrapped, ThermalLineAlignment.Left, null, boldInstructions);
+                        Add(wrapped, ThermalLineAlignment.Left, remarksSize, boldInstructions);
                     }
                 }
             }
@@ -1489,9 +1491,11 @@ namespace CafeQR.PrintService
                     // Item-level kitchen note, bold under the item.
                     if (!string.IsNullOrEmpty(it.Note))
                     {
-                        foreach (var noteLine in WrapText("  >> " + it.Note, W))
+                        string noteSize = PickTemplateValue(tpl, new[] { "itemNotesFontSize" }, "NORMAL");
+                        int noteW = Math.Max(8, (int)(W / ThermalWidthScale(noteSize)));
+                        foreach (var noteLine in WrapText("  >> " + it.Note, noteW))
                         {
-                            Add(noteLine, ThermalLineAlignment.Left, bodySize, boldItemNotes);
+                            Add(noteLine, ThermalLineAlignment.Left, noteSize, boldItemNotes);
                         }
                     }
                 }
@@ -1802,13 +1806,15 @@ namespace CafeQR.PrintService
             {
                 lines.Add(WithMargins(dashes, layout));
                 var instLines = inst.Split('\n');
+                string remarksSize = PickTemplateValue(tpl, new[] { "remarksFontSize" }, "NORMAL");
+                int remarksW = Math.Max(8, W / (IsWideThermalSize(remarksSize) ? 2 : 1));
                 foreach (var rawLine in instLines)
                 {
                     var trimmed = rawLine.Trim();
                     if (string.IsNullOrEmpty(trimmed)) continue;
-                    foreach (var wl in WrapText(trimmed, W))
+                    foreach (var wl in WrapText(trimmed, remarksW))
                     {
-                        lines.Add(WithMargins(BoldIf(boldInstructions, wl), layout));
+                        lines.Add(GetFontSizeCmd(remarksSize) + WithMargins(BoldIf(boldInstructions, wl), layout) + SIZE_1X);
                     }
                 }
             }
@@ -1853,10 +1859,14 @@ namespace CafeQR.PrintService
                     // Item-level kitchen note, printed bold under the item.
                     if (!string.IsNullOrEmpty(it.Note))
                     {
-                        foreach (var noteLine in WrapText("  >> " + it.Note, W))
+                        string noteSize = PickTemplateValue(tpl, new[] { "itemNotesFontSize" }, "NORMAL");
+                        int noteW = Math.Max(8, W / (IsWideThermalSize(noteSize) ? 2 : 1));
+                        foreach (var noteLine in WrapText("  >> " + it.Note, noteW))
                         {
-                            lines.Add(WithMargins(BoldIf(boldItemNotes, noteLine), layout));
+                            lines.Add(GetFontSizeCmd(noteSize) + WithMargins(BoldIf(boldItemNotes, noteLine), layout) + SIZE_1X);
                         }
+                        // Back to the item font / bold for the next item.
+                        lines.Add((boldItems ? MODE_BOLD : MODE_NO_BOLD) + bodySizeCmd);
                     }
                 }
                 lines.Add(SIZE_1X + MODE_NO_BOLD);
@@ -2069,9 +2079,11 @@ namespace CafeQR.PrintService
             var remarks = PickValue(order, new[] { "remarks", "special_instructions", "specialInstructions", "instructions", "description" }).Trim();
             if (showRemarks && !string.IsNullOrEmpty(remarks))
             {
-                foreach (var line in WrapText("Remarks: " + remarks, W))
+                string remarksSize = PickTemplateValue(tpl, new[] { "remarksFontSize" }, "NORMAL");
+                int remarksW = Math.Max(8, W / (IsWideThermalSize(remarksSize) ? 2 : 1));
+                foreach (var line in WrapText("Remarks: " + remarks, remarksW))
                 {
-                    lines.Add(BoldIf(boldRemarks, WithMargins(line, layout)));
+                    lines.Add(GetFontSizeCmd(remarksSize) + BoldIf(boldRemarks, WithMargins(line, layout)) + SIZE_1X);
                 }
             }
 

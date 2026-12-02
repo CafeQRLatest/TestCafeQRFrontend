@@ -44,6 +44,8 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
   const receiptDbFont = receiptTemplate.dailyBillNoFontSize || 'NORMAL';
   const kotTitleFont = kotTemplate.titleFontSize || kotTemplate.kotTitleFontSize || 'DOUBLE';
   const kotBodyFont = kotTemplate.fontSize || kotTemplate.kotFontSize || 'NORMAL';
+  const receiptRemarksFont = receiptTemplate.remarksFontSize || 'NORMAL';
+  const kotRemarksFont = kotTemplate.remarksFontSize || 'NORMAL';
   const kotDbFont = kotTemplate.dailyBillNoFontSize || kotTemplate.kotDailyBillNoFontSize || 'NORMAL';
   const kb = (key) => ({ fontWeight: isBold(kotTemplate, 'kot', key) ? 700 : 400 });
   const rb = (key) => ({ fontWeight: isBold(receiptTemplate, 'receipt', key) ? 700 : 400 });
@@ -163,7 +165,7 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
                     </div>
                   )}
                   {receiptTemplate.showRemarks !== false && (
-                    <div className="remarks-info" style={{ color: '#0f172a', ...rb('boldRemarks') }}>
+                    <div className={`remarks-info ${getFontClass(receiptRemarksFont)}`} style={{ color: '#0f172a', ...rb('boldRemarks') }}>
                       Remarks: Less spicy, pack extra mint chutney
                     </div>
                   )}
@@ -356,7 +358,7 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
                 {/* Special Instructions */}
                 {kotTemplate.showInstructions !== false && (
                   <>
-                    <div className="special-instructions text-left font-small" style={kb('boldInstructions')}>
+                    <div className={`special-instructions text-left ${getFontClass(kotRemarksFont)}`} style={kb('boldInstructions')}>
                       <div className="inst-label" style={kb('boldInstructions')}>Instructions:</div>
                       <div className="inst-content" style={kb('boldInstructions')}>Make Paneer Butter Masala extra spicy. Naan should be crisp.</div>
                     </div>

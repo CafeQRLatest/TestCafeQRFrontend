@@ -260,6 +260,8 @@ const syncThermalTemplateToLocalStorage = (documentKey, template) => {
   localStorage.setItem(`${prefix}TITLE_FONT_SIZE`, template.titleFontSize || 'DOUBLE');
   localStorage.setItem(`${prefix}FONT_SIZE`, template.fontSize || 'NORMAL');
   localStorage.setItem(`${prefix}TOTAL_FONT_SIZE`, template.totalFontSize || 'DOUBLE');
+  localStorage.setItem(`${prefix}REMARKS_FONT_SIZE`, template.remarksFontSize || 'NORMAL');
+  localStorage.setItem(`${prefix}ITEM_NOTES_FONT_SIZE`, template.itemNotesFontSize || 'NORMAL');
   syncBoldToLocalStorage(documentKey === 'KOT' ? 'kot' : 'receipt', template);
 };
 
@@ -1471,6 +1473,14 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
               <Field label="Body font">
                 <NiceSelect value={template.fontSize || 'NORMAL'} onChange={(value) => update({ fontSize: value })} options={FONT_SIZE_OPTIONS} />
               </Field>
+              <Field label={documentKey === 'kot' ? 'Instructions font' : 'Remarks font'}>
+                <NiceSelect value={template.remarksFontSize || 'NORMAL'} onChange={(value) => update({ remarksFontSize: value })} options={FONT_SIZE_OPTIONS} />
+              </Field>
+              {documentKey === 'kot' && (
+                <Field label="Item notes font">
+                  <NiceSelect value={template.itemNotesFontSize || 'NORMAL'} onChange={(value) => update({ itemNotesFontSize: value })} options={FONT_SIZE_OPTIONS} />
+                </Field>
+              )}
               <Field label="Total font">
                 <NiceSelect value={template.totalFontSize || 'DOUBLE'} onChange={(value) => update({ totalFontSize: value })} options={FONT_SIZE_OPTIONS} />
               </Field>

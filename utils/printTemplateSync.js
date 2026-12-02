@@ -97,6 +97,8 @@ function syncTemplateToLS(documentKey, template) {
   localStorage.setItem(`${prefix}TITLE_FONT_SIZE`, template.titleFontSize || 'DOUBLE');
   localStorage.setItem(`${prefix}FONT_SIZE`, template.fontSize || 'NORMAL');
   localStorage.setItem(`${prefix}TOTAL_FONT_SIZE`, template.totalFontSize || 'DOUBLE');
+  localStorage.setItem(`${prefix}REMARKS_FONT_SIZE`, template.remarksFontSize || 'NORMAL');
+  localStorage.setItem(`${prefix}ITEM_NOTES_FONT_SIZE`, template.itemNotesFontSize || 'NORMAL');
 }
 
 /**

@@ -29,7 +29,7 @@ export const BOLD_OPTIONS = {
     o('boldRestaurantName', 'RESTAURANT_NAME', 'Restaurant name', 'heading', true),
     o('boldAddress', 'ADDRESS', 'Address', 'body', false),
     o('boldPhone', 'PHONE', 'Contact no.', 'body', false),
-    o('boldFssai', 'FSSAI', 'FSSAI license', 'body', false),
+    o('boldFssai', 'FSSAI', 'License', 'body', false),
     o('boldTaxId', 'TAX_ID', 'GSTIN / tax ID', 'body', false),
     o('boldDateTime', 'DATE_TIME', 'Date & time', 'body', false),
     o('boldInvoiceNo', 'INVOICE_NO', 'Invoice & bill no.', 'body', false),
