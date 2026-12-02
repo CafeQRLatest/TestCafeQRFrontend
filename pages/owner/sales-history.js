@@ -287,6 +287,7 @@ export default function SalesHistoryPage() {
   const { timezone, orgId, userRole, canCancelOrder, canPrintOrder } = useAuth();
 
   const isMountedRef = useRef(true);
+  const pendingKotAfterBillRef = useRef(null);
   const historyAbortControllerRef = useRef(null);
   const debouncedSearchRef = useRef(null);
 
@@ -798,7 +799,8 @@ export default function SalesHistoryPage() {
     if (!paymentOrder?.id) return;
     setActionBusy(paymentOrder.id);
     try {
-      const localKotPrint = typeof localPrintWillHandleKind === 'function' ? localPrintWillHandleKind('kot') : true;
+      // KOT only when Send to Kitchen is ON; the bill always prints for a completed-order edit.
+      const localKotPrint = isKitchenModuleEnabled(config || getCachedConfig()) && (typeof localPrintWillHandleKind === 'function' ? localPrintWillHandleKind('kot') : true);
       const localBillPrint = typeof localPrintWillHandleKind === 'function' ? localPrintWillHandleKind('bill') : true;
 
       let settleId = paymentOrder.id;
@@ -893,19 +895,28 @@ export default function SalesHistoryPage() {
       }
 
       const baseOrder = paymentOrder?._originalOrderBeforeEdit || editingOrder;
+      let editedKotOrder = null;
       if (localKotPrint && settledOrder && baseOrder) {
         const { addedLines, removedLines } = calculateKotDeltaJs(baseOrder, settledOrder);
         if (addedLines.length > 0 || removedLines.length > 0) {
-          setPrintOrder({
+          editedKotOrder = {
             ...settledOrder,
             lines: addedLines,
             removed_items: removedLines,
             removedItems: removedLines,
             is_edited: true,
             isEdited: true,
-          });
-          setPrintKind('kot');
+          };
         }
+      }
+      // Bill always prints first; the edited KOT (if any) prints after it closes.
+      if (localBillPrint && settledOrder) {
+        pendingKotAfterBillRef.current = editedKotOrder;
+        setPrintOrder({ ...settledOrder, _manualPrint: true });
+        setPrintKind('bill');
+      } else if (editedKotOrder) {
+        setPrintOrder(editedKotOrder);
+        setPrintKind('kot');
       }
 
       setPaymentOrder(null);
@@ -1676,7 +1687,17 @@ export default function SalesHistoryPage() {
             order={printOrder}
             kind={printKind}
             autoPrint={true}
-            onClose={() => setPrintOrder(null)}
+            onClose={() => {
+              setPrintOrder(null);
+              const queuedKot = pendingKotAfterBillRef.current;
+              pendingKotAfterBillRef.current = null;
+              if (queuedKot) {
+                setTimeout(() => {
+                  setPrintOrder(queuedKot);
+                  setPrintKind('kot');
+                }, 300);
+              }
+            }}
           />
         )}
 
