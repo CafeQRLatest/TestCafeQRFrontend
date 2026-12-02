@@ -1687,16 +1687,17 @@ export default function SalesHistoryPage() {
             order={printOrder}
             kind={printKind}
             autoPrint={true}
-            onClose={() => {
-              setPrintOrder(null);
+            onClose={() => setPrintOrder(null)}
+            onPrint={() => {
+              // autoPrint never calls onClose, so chain the queued edited KOT here (after the bill prints).
               const queuedKot = pendingKotAfterBillRef.current;
+              if (!queuedKot) return;
               pendingKotAfterBillRef.current = null;
-              if (queuedKot) {
-                setTimeout(() => {
-                  setPrintOrder(queuedKot);
-                  setPrintKind('kot');
-                }, 300);
-              }
+              setPrintOrder(null);
+              setTimeout(() => {
+                setPrintOrder(queuedKot);
+                setPrintKind('kot');
+              }, 300);
             }}
           />
         )}
