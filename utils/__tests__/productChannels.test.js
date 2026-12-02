@@ -58,7 +58,7 @@ describe('getChannelOptions', () => {
     expect(opts).toEqual([
       { key: 'DELIVERY', label: 'Delivery' },
       { key: 'QR_SCAN', label: 'QR Scan' },
-      { key: 'TABLE', label: 'Ordering' },
+      { key: 'TABLE', label: 'Table Ordering' },
     ]);
     expect(opts.map(o => o.key)).not.toContain('TAKEAWAY');
   });

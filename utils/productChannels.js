@@ -46,6 +46,6 @@ export function getChannelOptions(config) {
   const options = [];
   if (config?.onlineDeliveryEnabled) options.push({ key: 'DELIVERY', label: 'Delivery' });
   if (config?.qrOrderingEnabled) options.push({ key: 'QR_SCAN', label: 'QR Scan' });
-  if (config?.tableManagementEnabled) options.push({ key: 'TABLE', label: 'Ordering' });
+  if (config?.tableManagementEnabled) options.push({ key: 'TABLE', label: 'Table Ordering' });
   return options;
 }

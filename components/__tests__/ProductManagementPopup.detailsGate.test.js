@@ -106,7 +106,7 @@ describe('ProductManagementPopup save waits for product details', () => {
     render(<ProductManagementPopup {...COMMON} product={GRID_ITEM} />);
     await waitFor(() => expect(saveButton('Update Product')).not.toBeDisabled());
     expect(screen.getByRole('switch', { name: 'QR Scan' })).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Ordering' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Table Ordering' })).toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: 'Takeaway' })).toBeNull();
   });
 

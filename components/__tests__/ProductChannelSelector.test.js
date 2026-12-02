@@ -4,7 +4,7 @@ import ProductChannelSelector from '../ProductChannelSelector';
 
 const OPTIONS = [
   { key: 'QR_SCAN', label: 'QR Scan' },
-  { key: 'TABLE', label: 'Ordering' },
+  { key: 'TABLE', label: 'Table Ordering' },
 ];
 
 const setup = (props = {}) => {
@@ -48,7 +48,7 @@ describe('ProductChannelSelector', () => {
   it('preserves hidden keys that are not among the options', () => {
     const onChange = setup({ hiddenChannels: ['DELIVERY'] });
     expect(screen.getByRole('switch', { name: 'All' })).toHaveAttribute('aria-checked', 'true');
-    fireEvent.click(screen.getByRole('switch', { name: 'Ordering' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Table Ordering' }));
     expect(onChange).toHaveBeenLastCalledWith(['DELIVERY', 'TABLE']);
     fireEvent.click(screen.getByRole('switch', { name: 'All' }));
     expect(onChange).toHaveBeenLastCalledWith(['DELIVERY', 'QR_SCAN', 'TABLE']);
