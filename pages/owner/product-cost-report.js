@@ -1,5 +1,5 @@
 import { saveCsvText } from '../../utils/fileExport';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/router';
 import Cookies from 'js-cookie';
 import DashboardLayout from '../../components/DashboardLayout';
@@ -112,6 +112,8 @@ function ProductCostReportContent() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [exportError, setExportError] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const exportingRef = useRef(false); // synchronous guard so rapid double taps start only one export
   const [showHelp, setShowHelp] = useState(false);
   const [view, setView] = useState('ALL');
   const [newestFirst, setNewestFirst] = useState(true);
@@ -178,7 +180,7 @@ function ProductCostReportContent() {
   const whName = (id) => warehouses.find(w => String(w.id) === String(id))?.name || '—';
   const money = (v, dp = decimals) => (v === null || v === undefined)
     ? '—'
-    : `${sym}${Number(v).toLocaleString(numberLocale, { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
+    : `${Number(v) < 0 ? '-' : ''}${sym}${Math.abs(Number(v)).toLocaleString(numberLocale, { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
   const qty = (v) => formatQty(Number(v || 0), 3);
 
   const rows = useMemo(() => (report?.lines || []).map(l => ({ ...l, id: l.ledgerId })), [report]);
@@ -278,8 +280,10 @@ function ProductCostReportContent() {
   ];
 
   const exportCsv = () => {
-    if (!visibleRows.length) return;
+    if (!visibleRows.length || exportingRef.current) return;
+    exportingRef.current = true;
     setExportError('');
+    setExporting(true);
     const head = ['Date', 'Transaction', 'Document #', 'Warehouse', ...(hasVariants ? ['Variant'] : []),
       'Qty', 'Stock After', 'Unit Cost', 'Line Value', 'Cost Before', 'Cost After'];
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -316,7 +320,8 @@ function ProductCostReportContent() {
         // Dismissing the native share sheet rejects with "canceled"; that is not a failure.
         if (/cancel/i.test(String(e?.message || e))) return;
         setExportError('Export failed. Please try again.');
-      });
+      })
+      .finally(() => { exportingRef.current = false; setExporting(false); });
   };
 
   return (
@@ -334,8 +339,8 @@ function ProductCostReportContent() {
           <div className="wh-filter-group">
             <NiceSelect options={warehouseOptions} value={warehouseId} onChange={setWarehouseId} />
           </div>
-          <button className="export-btn" onClick={exportCsv} disabled={!visibleRows.length} title="Export to CSV">
-            <FaFileCsv /> Export
+          <button className="export-btn" onClick={exportCsv} disabled={!visibleRows.length || exporting} title="Export to CSV">
+            <FaFileCsv /> {exporting ? 'Exporting…' : 'Export'}
           </button>
         </div>
 
@@ -475,6 +480,62 @@ function ProductCostReportContent() {
                 )}
               />
               </div>
+              {/* Phone layout: one card per movement instead of the wide table. */}
+              <div className="pcr-cards">
+                {pageRows.length === 0 ? (
+                  <div className="mc-empty">{rows.length ? 'Nothing matches this filter' : 'No stock movements for this product in the selected period and warehouse.'}</div>
+                ) : pageRows.map(r => {
+                  const q = Number(r.quantityChange || 0);
+                  const diff = Number(r.costAfter) - Number(r.costBefore);
+                  return (
+                    <div className={`mc ${q >= 0 ? 'in' : 'out'}`} key={r.id}>
+                      <div className="mc-top">
+                        <span className={`mc-type ${q >= 0 ? 'in' : 'out'}`}>{typeLabel(r.transactionType)}</span>
+                        <span className="mc-date">
+                          {formatTzDate(r.transactionDate, timezone, { format: 'date' })} · {formatTzDate(r.transactionDate, timezone, { format: 'time' })}
+                        </span>
+                      </div>
+                      <div className="mc-meta">
+                        {r.documentNo ? <span className="mc-doc">{r.documentNo}</span> : <span className="mc-wh">No document</span>}
+                        <span className="mc-wh">{whName(r.warehouseId)}{r.variantId ? ` · ${r.variantName || 'Variant'}` : ''}</span>
+                      </div>
+                      <div className="mc-main">
+                        <div className="mc-qty">
+                          <span className={`mc-big ${q > 0 ? 'pos' : q < 0 ? 'neg' : ''}`}>{q > 0 ? '+' : ''}{qty(q)}</span>
+                          <span className="mc-s">stock after {qty(r.balanceAfter)}</span>
+                        </div>
+                        <div className="mc-val">
+                          <span className="mc-l">Value</span>
+                          <span className="mc-big">{money(r.totalCost)}</span>
+                        </div>
+                      </div>
+                      <div className="mc-foot">
+                        <div>
+                          <span className="mc-l">Unit cost</span>
+                          <span className="mc-v">{money(r.unitCost)}</span>
+                        </div>
+                        <div>
+                          <span className="mc-l">Cost after</span>
+                          {!r.costed ? <span className="mc-s">Not costed</span> : (
+                            <span className="mc-v">
+                              {money(r.costAfter)}
+                              {costChanged(r)
+                                ? <span className={`mc-delta ${diff > 0 ? 'up' : 'down'}`}>{diff > 0 ? '▲' : '▼'} {money(Math.abs(diff))}</span>
+                                : <span className="mc-s"> · no change</span>}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+                {pageRows.length > 0 && (
+                  <div className="mc mc-total">
+                    <span>Total of {visibleRows.length} movement{visibleRows.length === 1 ? '' : 's'}{view === 'ALL' ? '' : ' in this filter'}</span>
+                    <span className="mc-total-v">{visibleTotals.qty > 0 ? '+' : ''}{qty(visibleTotals.qty)} · {money(visibleTotals.value)}</span>
+                  </div>
+                )}
+              </div>
               {visibleRows.length > PAGE_SIZE && (
                 <div className="pagination-bar">
                   <button type="button" className="pg-btn" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>← Prev</button>
@@ -559,6 +620,55 @@ function ProductCostReportContent() {
 
         .report-footer { padding: 16px 0; text-align: center; }
         .report-footer span { font-size: 12px; font-weight: 700; color: #94a3b8; }
+
+        .pcr-cards { display: none; }
+        .mc { background: white; border: 1px solid #edf2f7; border-left: 4px solid #e2e8f0; border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; box-shadow: 0 2px 10px rgba(0,0,0,0.03); }
+        .mc.in { border-left-color: #10b981; }
+        .mc.out { border-left-color: #ef4444; }
+        .mc-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .mc-type { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; border-radius: 6px; padding: 3px 8px; white-space: nowrap; }
+        .mc-type.in { background: #ecfdf5; color: #059669; }
+        .mc-type.out { background: #fef2f2; color: #dc2626; }
+        .mc-date { font-size: 11.5px; font-weight: 600; color: #94a3b8; white-space: nowrap; }
+        .mc-meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+        .mc-doc { font-size: 13.5px; color: #ea580c; font-weight: 800; word-break: break-all; }
+        .mc-wh { font-size: 12px; font-weight: 600; color: #94a3b8; }
+        .mc-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+        .mc-qty, .mc-val { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+        .mc-val { align-items: flex-end; text-align: right; }
+        .mc-big { font-size: 20px; font-weight: 800; line-height: 1.15; color: #0f172a; font-variant-numeric: tabular-nums; }
+        .mc-big.pos { color: #059669; }
+        .mc-big.neg { color: #dc2626; }
+        .mc-foot { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; background: #f8fafc; border-radius: 10px; padding: 8px 10px; }
+        .mc-foot > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+        .mc-l { font-size: 10px; font-weight: 800; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; }
+        .mc-v { font-size: 13.5px; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; }
+        .mc-delta { font-size: 11.5px; font-weight: 800; }
+        .mc-delta.up { color: #dc2626; }
+        .mc-delta.down { color: #059669; }
+        .mc-s { font-size: 11.5px; font-weight: 500; color: #94a3b8; }
+        .mc-total { flex-direction: row; justify-content: space-between; align-items: center; background: #fffbf5; border-color: #fed7aa; font-size: 12.5px; font-weight: 800; color: #475569; }
+        .mc-total-v { color: #0f172a; text-align: right; }
+        .mc-empty { background: white; border: 1px dashed #cbd5e1; border-radius: 14px; padding: 24px 16px; text-align: center; font-size: 13px; font-weight: 600; color: #64748b; }
+
+        @media (max-width: 768px) {
+          .filters-bar { padding: 12px; gap: 10px; }
+          .product-filter { flex: 1 1 100%; min-width: 0; }
+          .hist-dates { flex-direction: column; align-items: stretch; width: 100%; flex-shrink: 1; gap: 6px; }
+          .hist-dates > :global(.premium-dt-picker) { width: 100%; min-width: 0; }
+          .h-filter-sep { text-align: center; }
+          .wh-filter-group { flex: 1 1 0; min-width: 0; }
+          .export-btn { flex-shrink: 0; min-height: 44px; padding: 8px 18px; font-size: 13px; justify-content: center; }
+          .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+          .s-card:first-child { grid-column: 1 / -1; }
+          .s-card { padding: 12px; }
+          .s-value { font-size: 17px; }
+          .table-toolbar { gap: 8px; }
+          .pcr-cards { display: flex; flex-direction: column; gap: 10px; }
+          .pagination-bar { gap: 8px; }
+          .pg-btn { padding: 9px 14px; }
+          .pg-info { font-size: 12px; text-align: center; }
+        }
       `}</style>
       <style jsx global>{`
         .pcr-table .cell-stack { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -583,6 +693,7 @@ function ProductCostReportContent() {
         .pcr-table .pill-muted { font-size: 12px; font-weight: 700; color: #94a3b8; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 4px 10px; white-space: nowrap; }
         .pcr-table .total-row td { padding: 14px 20px; background: #fffbf5; border-top: 2px solid #fed7aa; font-size: 12.5px; font-weight: 800; color: #475569; }
         .pcr-table .t-right { text-align: right; }
+        @media (max-width: 768px) { .pcr-table { display: none; } }
       `}</style>
     </DashboardLayout>
   );
