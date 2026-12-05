@@ -21,7 +21,10 @@ const MENU_SCHEMA = {
             type: "STRING",
             description: "Full descriptive product/item name, e.g. 'Portronics Konnect X 2M Type C POR 2141'. Never omit the product name.",
           },
-          printedName: { type: "STRING" },
+          printedName: {
+            type: "STRING",
+            description: "Exact original printed item/menu line before cleanup, preserving slashes, portion letters, and price expressions.",
+          },
           productCode: {
             type: "STRING",
             description: "Model number, SKU, or item code, e.g. 'POR 2141', 'POR-1445', 'DC1.5m'.",
@@ -32,14 +35,17 @@ const MENU_SCHEMA = {
           },
           price: {
             type: "NUMBER",
-            description: "Total tax-inclusive selling price per unit or line total from Amount(₹) / Total Amount / Total Value. E.g. 170 for ₹170.00. NEVER return 0 if amount is printed.",
+            description: "Total tax-inclusive selling price per unit or line total from Amount(₹) / Total Amount / Total Value, or the lowest variant option price on multi-price menu items. E.g. 170 for ₹170.00. NEVER return 0 if amount is printed.",
           },
           costPrice: {
             type: "NUMBER",
             description: "Taxable purchase base price or unit price before tax from Price / Rate / Taxable column (e.g. 144.06).",
           },
           mrp: { type: "NUMBER" },
-          priceText: { type: "STRING" },
+          priceText: {
+            type: "STRING",
+            description: "Exact raw price string as printed when multiple prices/sizes exist, e.g. '₹ Q 220/H 400/F 800' or '₹ H 560/F 1000'.",
+          },
           hsnCode: {
             type: "STRING",
             description: "The 4, 6, or 8 digit HSN or SAC code from HSN/SAC Code column (e.g. '85444999', '85044030', '85369090'). MUST be extracted if present.",
@@ -61,18 +67,28 @@ const MENU_SCHEMA = {
           veg: { type: "BOOLEAN" },
           variants: {
             type: "ARRAY",
+            description: "Extract variant groups whenever an item has multiple sizes, portions (Q/Quarter, H/Half, F/Full, S/M/L), or protein/preparation choices with different prices. Leave [] for single-price retail invoice items.",
             items: {
               type: "OBJECT",
               properties: {
-                template: { type: "STRING" },
+                template: {
+                  type: "STRING",
+                  description: "Variant group name, e.g. 'Size', 'Protein', or 'Preparation'.",
+                },
                 required: { type: "BOOLEAN" },
                 options: {
                   type: "ARRAY",
                   items: {
                     type: "OBJECT",
                     properties: {
-                      name: { type: "STRING" },
-                      price: { type: "NUMBER" },
+                      name: {
+                        type: "STRING",
+                        description: "Expanded option label, e.g. 'QUARTER' (from Q), 'HALF' (from H), 'FULL' (from F), 'SMALL', 'MEDIUM', 'LARGE', 'CHICKEN', 'PANEER'.",
+                      },
+                      price: {
+                        type: "NUMBER",
+                        description: "Selling price for this variant option as a plain number.",
+                      },
                     },
                     required: ["name"],
                   },
@@ -120,7 +136,15 @@ Rules:
 - If a unit of measure is printed (e.g. "Pcs", "Nos", "Kg", "Box", "Pkt", "Ltr"), extract it in "uom". Default to "Pcs" for retail packaged goods.
 
 5. Restaurant Menus & Food Variants:
-- For slash-separated choices on a single line (e.g. "PANEER / CHICKEN BUTTER MASALA RS 200/220"), treat as variants with base name "BUTTER MASALA" and group "Protein" (PANEER 200, CHICKEN 220).
+- ALWAYS check if a dish lists multiple prices separated by "/", "|", ",", or across size columns:
+  * Portion/size prefixes or headers:
+    - "Q" / "Qtr" -> "QUARTER", "H" -> "HALF", "F" -> "FULL"
+    - "S" / "Reg" -> "SMALL" / "REGULAR", "M" / "Med" -> "MEDIUM", "L" / "Lrg" -> "LARGE"
+    - Example: "Mandi Arabiyat  ₹ Q 220/H 400/F 800" -> "name": "Mandi Arabiyat", "price": 220, "priceText": "₹ Q 220/H 400/F 800", "isPackagedGood": false, "variants": [{"template": "Size", "required": true, "options": [{"name": "QUARTER", "price": 220}, {"name": "HALF", "price": 400}, {"name": "FULL", "price": 800}]}]
+    - Example: "Mandi Dragon  ₹ H 560/F 1000" -> "name": "Mandi Dragon", "price": 560, "priceText": "₹ H 560/F 1000", "isPackagedGood": false, "variants": [{"template": "Size", "required": true, "options": [{"name": "HALF", "price": 560}, {"name": "FULL", "price": 1000}]}]
+  * Multi-column menu tables (e.g. headers "Item | Half | Full" or "Quarter | Half | Full" or "Small | Medium | Large"): emit ONE item per dish with a "Size" variant group mapping each column's price, and set "price" to the lowest positive option price.
+  * Slash-separated choices in the name (e.g. "PANEER / CHICKEN BUTTER MASALA RS 200/220"): treat as variants with base name "BUTTER MASALA" and group "Protein" (PANEER 200, CHICKEN 220).
+- Always copy the raw multi-price string into "priceText" even when you extract "variants".
 - For pure restaurant dining dishes, set "isPackagedGood" to false and set "veg" to true for vegetarian dishes.
 
 Return JSON in this shape:
@@ -139,6 +163,25 @@ Return JSON in this shape:
       "description": "",
       "veg": false,
       "variants": []
+    },
+    {
+      "name": "Mandi Arabiyat",
+      "category": "Al-Faham Mandi",
+      "price": 220,
+      "priceText": "₹ Q 220/H 400/F 800",
+      "isPackagedGood": false,
+      "veg": false,
+      "variants": [
+        {
+          "template": "Size",
+          "required": true,
+          "options": [
+            { "name": "QUARTER", "price": 220 },
+            { "name": "HALF", "price": 400 },
+            { "name": "FULL", "price": 800 }
+          ]
+        }
+      ]
     }
   ]
 }
@@ -201,10 +244,10 @@ function getModels() {
     .filter(Boolean);
   const envModel = (process.env.GEMINI_MODEL || process.env.AI_MODEL_NAME || "").trim();
   const defaults = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
     "gemini-2.5-flash-lite",
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-    "gemini-2.0-flash-lite",
+    "gemini-4-hydrogen",
   ];
 
   return [...new Set([
@@ -272,7 +315,7 @@ function responseMessageForError(error) {
 
 function responseDetailsForError(error) {
   if (isRetryableModelError(error)) {
-    return "Gemini is temporarily busy. The app tried the configured fallback models/keys. Please retry in a minute, or set GEMINI_MODELS=gemini-2.5-flash-lite,gemini-2.5-flash for steadier hosted imports.";
+    return "Gemini is temporarily busy. The app tried the configured fallback models/keys. Please retry in a minute, or set GEMINI_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-2.5-flash-lite for steadier hosted imports.";
   }
 
   if (isQuotaError(error)) {
@@ -343,13 +386,38 @@ const OPTION_ALIASES = new Map([
   ["FRIED", "FRIED"],
   ["DRY", "DRY"],
   ["GRAVY", "GRAVY"],
+  ["QTR", "QUARTER"],
+  ["QUARTER", "QUARTER"],
   ["HALF", "HALF"],
   ["FULL", "FULL"],
   ["SMALL", "SMALL"],
   ["MEDIUM", "MEDIUM"],
+  ["MED", "MEDIUM"],
   ["LARGE", "LARGE"],
+  ["LRG", "LARGE"],
   ["REGULAR", "REGULAR"],
+  ["REG", "REGULAR"],
   ["JUMBO", "JUMBO"],
+]);
+
+// Single-letter/micro size abbreviations expand only when matching an entire standalone token,
+// preventing mutation of multi-word names or retail model codes.
+const STANDALONE_OPTION_ALIASES = new Map([
+  ["Q", "QUARTER"],
+  ["QRT", "QUARTER"],
+  ["H", "HALF"],
+  ["HLF", "HALF"],
+  ["F", "FULL"],
+  ["FL", "FULL"],
+  ["S", "SMALL"],
+  ["SM", "SMALL"],
+  ["M", "MEDIUM"],
+  ["MD", "MEDIUM"],
+  ["L", "LARGE"],
+  ["LG", "LARGE"],
+  ["MINI", "MINI"],
+  ["SINGLE", "SINGLE"],
+  ["DOUBLE", "DOUBLE"],
 ]);
 
 const PROTEIN_OPTIONS = new Set([
@@ -375,12 +443,16 @@ const PREPARATION_OPTIONS = new Set([
 ]);
 
 const SIZE_OPTIONS = new Set([
+  "QUARTER",
   "HALF",
   "FULL",
   "SMALL",
   "MEDIUM",
   "LARGE",
   "REGULAR",
+  "MINI",
+  "SINGLE",
+  "DOUBLE",
   "JUMBO",
 ]);
 
@@ -392,7 +464,7 @@ function normalizeOptionName(value) {
   const label = toUpperClean(value).replace(/[.,:;]+$/g, "");
   if (!label) return "";
 
-  const alias = OPTION_ALIASES.get(label);
+  const alias = OPTION_ALIASES.get(label) || STANDALONE_OPTION_ALIASES.get(label);
   if (alias) return alias;
 
   const words = label.split(/\s+/);
@@ -420,11 +492,91 @@ function inferVariantGroup(options) {
 
 function stripPriceText(value) {
   return cleanString(value)
-    .replace(/(?:₹|rs\.?|inr)\s*(?:\d+(?:\.\d+)?\s*\/\s*)*\d+(?:\.\d+)?\s*(?:\/-)?/gi, " ")
+    .replace(/(?:₹|rs\.?|inr)\s*(?:[a-z]+\s*[:\-–—]?\s*)?(?:\d+(?:\.\d+)?(?:\s*[\/|]\s*(?:[a-z]+\s*[:\-–—]?\s*)?\d+(?:\.\d+)?)*)\s*(?:\/-)?/gi, " ")
+    .replace(/\s+(?:(?:qtr|quarter|half|full|small|medium|large|reg|regular|med|lrg|q|h|f|s|m|l)\s*[:\-–—]?\s*\d+(?:\.\d+)?\s*[\/|]\s*)+(?:qtr|quarter|half|full|small|medium|large|reg|regular|med|lrg|q|h|f|s|m|l)\s*[:\-–—]?\s*\d+(?:\.\d+)?\s*(?:\/-)?$/gi, " ")
     .replace(/\s+\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)+\s*$/g, " ")
     .replace(/\s+\d+(?:\.\d+)?\s*\/-\s*$/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+const DISALLOWED_PRICE_UNITS = new Set([
+  "KG", "KGS", "G", "GM", "GMS", "MG", "ML", "LTR", "LTRS", "LITRE", "LITRES",
+  "PCS", "PC", "NOS", "NO", "BOX", "PKT", "PKTS", "PACK", "W", "WATT", "WATTS",
+  "V", "VOLT", "MAH", "GB", "MB", "TB", "RAM", "ROM", "USB", "PIN", "MM", "CM", "MTR",
+]);
+
+function parseLabelPricePairs(segmentText, { allowDishTrim = false, allowDigitLabel = false } = {}) {
+  const parts = cleanString(segmentText)
+    .replace(/\/-\s*$/g, "")
+    .split(/\s*[\/|,]\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  if (parts.length < 2) return [];
+
+  const labelPattern = allowDigitLabel
+    ? /^\(?([A-Za-z0-9][A-Za-z0-9\s.\-]{0,28}?)\)?[\s:\-–—]+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*$/i
+    : /^\(?([A-Za-z][A-Za-z0-9\s.\-]{0,28}?)\)?[\s:\-–—]+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*$/i;
+
+  const pairs = [];
+  for (let idx = 0; idx < parts.length; idx++) {
+    const part = parts[idx].replace(/^(?:₹|rs\.?|inr)\s*/i, "").trim();
+    const match = part.match(labelPattern);
+    if (!match) return [];
+
+    let rawLabel = cleanString(match[1]);
+    if (!/[A-Za-z]/.test(rawLabel)) return [];
+    const price = toPrice(match[2]);
+    if (!(price > 0)) return [];
+
+    if (idx === 0 && allowDishTrim) {
+      const labelWords = rawLabel.split(/\s+/).filter(Boolean);
+      if (labelWords.length > 1) {
+        const lastWord = labelWords[labelWords.length - 1];
+        if (isKnownOptionName(lastWord)) {
+          rawLabel = lastWord;
+        }
+      }
+    }
+
+    const normalizedName = normalizeOptionName(rawLabel);
+    const upperRaw = toUpperClean(rawLabel);
+    if (!normalizedName || DISALLOWED_PRICE_UNITS.has(upperRaw) || DISALLOWED_PRICE_UNITS.has(normalizedName)) {
+      return [];
+    }
+
+    pairs.push({ name: normalizedName, price });
+  }
+
+  const uniqueNames = new Set(pairs.map((pair) => pair.name.toLowerCase()));
+  if (pairs.length < 2 || uniqueNames.size < 2) return [];
+
+  const knownCount = pairs.filter((pair) => isKnownOptionName(pair.name)).length;
+  if (allowDishTrim && knownCount < 2) {
+    return [];
+  }
+
+  return pairs;
+}
+
+function extractLabelledPriceOptions(source, isPriceTextField = false) {
+  const text = cleanString(source);
+  if (!text) return [];
+
+  const currencyTail = text.match(/(?:₹|rs\.?|inr)\s*(.+)$/i);
+  if (currencyTail) {
+    const fromCurrency = parseLabelPricePairs(currencyTail[1], {
+      allowDishTrim: false,
+      allowDigitLabel: isPriceTextField,
+    });
+    if (fromCurrency.length >= 2) return fromCurrency;
+  }
+
+  return parseLabelPricePairs(text, {
+    allowDishTrim: !isPriceTextField,
+    allowDigitLabel: isPriceTextField,
+  });
 }
 
 function extractPriceValuesFromText(value, allowBare = false) {
@@ -500,7 +652,9 @@ function normalizeVariants(variants) {
 
   return variants
     .map((variant) => {
-      const options = compactVariantOptions(Array.isArray(variant?.options) ? variant.options : []);
+      const rawOptions =
+        variant?.options ?? variant?.choices ?? variant?.values ?? variant?.items ?? [];
+      const options = compactVariantOptions(Array.isArray(rawOptions) ? rawOptions : []);
 
       return {
         template: cleanString(variant?.template || variant?.name || variant?.group, "Options") || "Options",
@@ -656,6 +810,112 @@ function deriveSlashVariant(item, rawItem) {
   return null;
 }
 
+function deriveLabelledPriceVariant(item, rawItem) {
+  if (item.isPackagedGood || item.hsnCode) return null;
+
+  const sources = [
+    [rawItem?.priceText, true],
+    [rawItem?.printedName, false],
+    [rawItem?.rawName, false],
+    [rawItem?.name, false],
+  ];
+
+  for (const [source, isPriceTextField] of sources) {
+    const options = extractLabelledPriceOptions(source, isPriceTextField);
+    if (options.length < 2) continue;
+
+    const positivePrices = options.map((option) => option.price).filter((price) => price > 0);
+    return {
+      price: positivePrices.length ? Math.min(...positivePrices) : item.price,
+      variants: [
+        {
+          template: inferVariantGroup(options.map((option) => option.name)),
+          required: true,
+          options,
+        },
+      ],
+    };
+  }
+
+  return null;
+}
+
+function splitTrailingSizeSuffix(name) {
+  const trimmed = cleanString(name);
+  if (!trimmed) return null;
+
+  const delimited = trimmed.match(/^(.*?)\s*(?:\(([^()]+)\)|\[([^\[\]]+)\]|[-–—:]\s*([A-Za-z]+))\s*$/);
+  if (delimited) {
+    const baseName = cleanString(delimited[1]);
+    const token = cleanString(delimited[2] || delimited[3] || delimited[4]);
+    const normalizedOption = normalizeOptionName(token);
+    if (baseName && SIZE_OPTIONS.has(normalizedOption)) {
+      return { baseName, sizeOption: normalizedOption };
+    }
+  }
+
+  const spaced = trimmed.match(/^(.*?)\s+(quarter|qtr|half|full|small|medium|med|large|lrg|regular|reg|jumbo|single|double|mini)\s*$/i);
+  if (spaced) {
+    const baseName = cleanString(spaced[1]);
+    const normalizedOption = normalizeOptionName(spaced[2]);
+    if (baseName && SIZE_OPTIONS.has(normalizedOption)) {
+      return { baseName, sizeOption: normalizedOption };
+    }
+  }
+
+  return null;
+}
+
+function consolidateSizeSiblings(items) {
+  const buckets = new Map();
+
+  items.forEach((item, index) => {
+    if (item.isPackagedGood || item.hsnCode || item.costPrice || item.variants?.length || !(item.price > 0)) return;
+    const split = splitTrailingSizeSuffix(item.name);
+    if (!split) return;
+    const key = `${item.category.toLowerCase()}::${split.baseName.toLowerCase()}`;
+    const list = buckets.get(key) || [];
+    list.push({ index, item, ...split });
+    buckets.set(key, list);
+  });
+
+  const consumedIndices = new Set();
+  const replacementByFirstIndex = new Map();
+
+  for (const entries of buckets.values()) {
+    const distinctOptions = new Set(entries.map((entry) => entry.sizeOption));
+    if (entries.length < 2 || distinctOptions.size < 2) continue;
+
+    const first = entries[0];
+    const options = entries.map((entry) => ({ name: entry.sizeOption, price: entry.item.price }));
+    const prices = options.map((option) => option.price).filter((price) => price > 0);
+
+    replacementByFirstIndex.set(first.index, {
+      ...first.item,
+      name: first.baseName,
+      price: prices.length ? Math.min(...prices) : first.item.price,
+      variants: mergeVariants([
+        {
+          template: "Size",
+          required: true,
+          options,
+        },
+      ]),
+    });
+
+    for (let i = 1; i < entries.length; i++) {
+      consumedIndices.add(entries[i].index);
+    }
+  }
+
+  const result = [];
+  items.forEach((item, index) => {
+    if (consumedIndices.has(index)) return;
+    result.push(replacementByFirstIndex.get(index) || item);
+  });
+  return result;
+}
+
 function mergeItems(items) {
   const merged = [];
   const byKey = new Map();
@@ -690,7 +950,7 @@ function mergeItems(items) {
     };
   }
 
-  return merged;
+  return consolidateSizeSiblings(merged);
 }
 
 function normalizeItems(raw) {
@@ -749,7 +1009,7 @@ function normalizeItems(raw) {
           : Boolean(rawHsn || taxRate > 0)
       );
 
-      const normalizedItem = {
+      let normalizedItem = {
         name,
         category,
         price,
@@ -766,15 +1026,61 @@ function normalizeItems(raw) {
         variants,
       };
 
-      const derived = deriveSlashVariant(normalizedItem, item);
-      if (!derived) return normalizedItem;
+      const isProtectedRetailItem = Boolean(
+        item?.isPackagedGood === true || rawHsn || (costPrice !== undefined && costPrice > 0)
+      );
 
-      return {
-        ...normalizedItem,
-        name: derived.name,
-        price: derived.price || normalizedItem.price,
-        variants: mergeVariants(normalizedItem.variants, derived.variants),
-      };
+      if (!isProtectedRetailItem) {
+        const derived = deriveSlashVariant(normalizedItem, item);
+        if (derived) {
+          normalizedItem = {
+            ...normalizedItem,
+            name: derived.name,
+            price: derived.price || normalizedItem.price,
+            variants: mergeVariants(normalizedItem.variants, derived.variants),
+          };
+        }
+
+        const totalVariantOptions = normalizedItem.variants.reduce(
+          (count, variant) => count + (variant.options?.length || 0),
+          0
+        );
+        const hasUnpricedOptions = normalizedItem.variants.some((variant) =>
+          (variant.options || []).some((option) => !(option.price > 0))
+        );
+
+        if (totalVariantOptions < 2 || hasUnpricedOptions) {
+          const labelled = deriveLabelledPriceVariant(normalizedItem, item);
+          if (labelled) {
+            const targetTemplate = normalizedItem.variants.length === 1
+              ? normalizedItem.variants[0].template
+              : labelled.variants[0].template;
+            const remappedVariants = labelled.variants.map((variant) => ({
+              ...variant,
+              template: targetTemplate,
+            }));
+            normalizedItem = {
+              ...normalizedItem,
+              price: labelled.price || normalizedItem.price,
+              variants: mergeVariants(normalizedItem.variants, remappedVariants),
+            };
+          }
+        }
+      }
+
+      if (!(normalizedItem.price > 0) && normalizedItem.variants.length) {
+        const optionPrices = normalizedItem.variants
+          .flatMap((variant) => (variant.options || []).map((option) => option.price))
+          .filter((optionPrice) => optionPrice > 0);
+        if (optionPrices.length) {
+          normalizedItem = {
+            ...normalizedItem,
+            price: Math.min(...optionPrices),
+          };
+        }
+      }
+
+      return normalizedItem;
     });
 
   return mergeItems(normalized).filter((item) => item.name);
@@ -782,10 +1088,13 @@ function normalizeItems(raw) {
 
 async function callGemini({ key, model, mimeType, base64Data, signal, useSchema }) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const isLegacyV2 = /^gemini-2\./i.test(model);
+  const isGemini4 = /^gemini-4/i.test(model);
   const generationConfig = {
-    temperature: 0.1,
-    maxOutputTokens: 8192,
+    ...(isLegacyV2 ? { temperature: 0.1 } : {}),
+    maxOutputTokens: isGemini4 ? 32768 : 8192,
     response_mime_type: "application/json",
+    ...(isGemini4 ? { thinkingConfig: { thinkingLevel: "LOW" } } : {}),
   };
 
   if (useSchema) {
@@ -824,7 +1133,11 @@ async function callGemini({ key, model, mimeType, base64Data, signal, useSchema 
   }
 
   const data = JSON.parse(body);
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  const text = parts
+    .filter((part) => !part?.thought && typeof part?.text === "string")
+    .map((part) => part.text)
+    .join("") || parts[0]?.text;
   if (!text) {
     const reason = data?.candidates?.[0]?.finishReason || data?.promptFeedback?.blockReason;
     throw new Error(reason ? `AI returned no content (${reason}).` : "AI returned no content.");
@@ -1000,3 +1313,5 @@ export default async function handler(req, res) {
     });
   }
 }
+
+export { MENU_SCHEMA, PROMPT, getModels, normalizeItems, normalizeVariants };
