@@ -240,7 +240,7 @@ function histStatusText(order) {
 }
 
 function histFulfillmentLabel(order) {
-  if (order?.tableNumber || order?.table_number) return `Dine in (Table ${order.tableNumber || order.table_number})`;
+  if (order?.tableNumber || order?.table_number) return `Dine in (Table ${order.tableLabel || order.tableNumber || order.table_number})`;
   const ft = String(order?.fulfillmentType || order?.fulfillment_type || '').toUpperCase();
   if (ft === 'DELIVERY') return 'Delivery';
   if (ft === 'TAKEAWAY') return 'Takeaway';
@@ -480,7 +480,7 @@ export default function OrdersPage() {
           const timeSource = order.orderDate || order.order_date || order.createdAt || order.created_at;
           const elapsed = getElapsedTime(timeSource, currentTime);
 
-          const tableNum = order.tableNumber || order.table_number;
+          const tableNum = order.tableLabel || order.tableNumber || order.table_number;
           const fulfillmentUpper = String(order.fulfillmentType || '').toUpperCase();
           const isDineIn = !!tableNum || fulfillmentUpper === 'DINE_IN';
 
@@ -778,6 +778,9 @@ export default function OrdersPage() {
   const [changeTableMode, setChangeTableMode] = useState(false);
   const [changeTableTarget, setChangeTableTarget] = useState('');
   const [changeTableBusy, setChangeTableBusy] = useState(false);
+  const [addTableMode, setAddTableMode] = useState(false);
+  const [addTableTarget, setAddTableTarget] = useState('');
+  const [linkedTableBusy, setLinkedTableBusy] = useState(false);
 
   const [currentTime, setCurrentTime] = useState(Date.now());
 
@@ -1849,7 +1852,9 @@ export default function OrdersPage() {
       notify('success', `Order moved to Table ${target?.tableNumber || targetTableId}`);
       setInlineChangeTableOrderId(null);
       setChangeTableTarget('');
-      await requestLiveRefresh({ background: true, forceTableFetch: true });
+      // Clear the busy state now: the move is done. A slow list refresh must not keep the button on "Moving...".
+      setChangeTableBusy(false);
+      requestLiveRefresh({ background: true, forceTableFetch: true }).catch(() => {});
     } catch (e) {
       notify('error', 'Failed to move table: ' + (e.response?.data?.message || e.message));
     } finally {
@@ -1877,6 +1882,41 @@ export default function OrdersPage() {
     });
   }, [tables, liveOrders, selectedTableOrder]);
 
+  // Join an extra table to the open order. Server BusinessException messages are shown verbatim.
+  const refreshSelectedTableOrder = async (orderId) => {
+    const full = await loadFullOrder(orderId);
+    if (full) setSelectedTableOrder(full);
+    await requestLiveRefresh({ background: true, forceTableFetch: true });
+  };
+
+  const handleAddTable = async () => {
+    if (!selectedTableOrder || !addTableTarget) return;
+    setLinkedTableBusy(true);
+    try {
+      await api.post(`/api/v1/orders/${selectedTableOrder.id}/tables`, { tableId: addTableTarget });
+      setAddTableMode(false);
+      setAddTableTarget('');
+      await refreshSelectedTableOrder(selectedTableOrder.id);
+    } catch (e) {
+      notify('error', e.response?.data?.message || e.message);
+    } finally {
+      setLinkedTableBusy(false);
+    }
+  };
+
+  const handleRemoveLinkedTable = async (tableId) => {
+    if (!selectedTableOrder || !tableId) return;
+    setLinkedTableBusy(true);
+    try {
+      await api.delete(`/api/v1/orders/${selectedTableOrder.id}/tables/${tableId}`);
+      await refreshSelectedTableOrder(selectedTableOrder.id);
+    } catch (e) {
+      notify('error', e.response?.data?.message || e.message);
+    } finally {
+      setLinkedTableBusy(false);
+    }
+  };
+
   const handleMoveTable = async () => {
     if (!selectedTableOrder || !changeTableTarget) return;
     const target = tables.find(t => String(t.id) === String(changeTableTarget));
@@ -1890,7 +1930,9 @@ export default function OrdersPage() {
       setChangeTableMode(false);
       setChangeTableTarget('');
       setSelectedTableOrder(null);
-      await requestLiveRefresh({ background: true, forceTableFetch: true });
+      // Clear the busy state now: the move is done. A slow list refresh must not keep the overlay up.
+      setChangeTableBusy(false);
+      requestLiveRefresh({ background: true, forceTableFetch: true }).catch(() => {});
     } catch (e) {
       notify('error', 'Failed to move table: ' + (e.response?.data?.message || e.message));
     } finally {
@@ -2067,7 +2109,7 @@ export default function OrdersPage() {
                         <TableCubeGrid>
                           {activeList.map(order => {
                             const cube = tableCubeColor(order.orderStatus);
-                            const tableLabel = order.tableNumber || order.tableName || 'Table';
+                            const tableLabel = order.tableLabel || order.tableNumber || order.tableName || 'Table';
                             return (
                               <TableOrderCube key={order.id} role="button" tabIndex={0} $bg={cube.bg} $ring={`${cube.bg}55`} $shadow={`${cube.bg}44`} onClick={() => handleOpenTableOrderDetails(order)}>
                                 <span className="table-no">{tableLabel}</span>
@@ -2357,7 +2399,7 @@ export default function OrdersPage() {
                     )}
                     <span className="detail-status-chip">{tableCubeColor(selectedTableOrder.orderStatus).label}</span>
                   </div>
-                  <button className="close-btn" onClick={() => { setSelectedTableOrder(null); setChangeTableMode(false); setChangeTableTarget(''); }}><FaTimes /></button>
+                  <button className="close-btn" onClick={() => { setSelectedTableOrder(null); setChangeTableMode(false); setChangeTableTarget(''); setAddTableMode(false); setAddTableTarget(''); }}><FaTimes /></button>
                 </div>
 
                 <div className="detail-body">
@@ -2368,7 +2410,7 @@ export default function OrdersPage() {
                     </div>
                     <div className="meta-box">
                       <span>Table</span>
-                      <strong>{selectedTableOrder.tableNumber || 'N/A'}</strong>
+                      <strong>{selectedTableOrder.tableLabel || selectedTableOrder.tableNumber || 'N/A'}</strong>
                     </div>
                     <div className="meta-box">
                       <span>Time</span>
@@ -2450,6 +2492,59 @@ export default function OrdersPage() {
                       )}
                     </div>
                   )}
+
+                  {/* Linked tables: chips with Remove (non-primary), and Add table */}
+                  {selectedTableOrder.tableNumber && (() => {
+                    const linked = Array.isArray(selectedTableOrder.linkedTables) ? selectedTableOrder.linkedTables : [];
+                    const linkedIds = new Set(linked.map(l => String(l.id)));
+                    const addable = availableMoveTables.filter(t => !linkedIds.has(String(t.id)));
+                    const isActive = !['BILLED', 'COMPLETED', 'CANCELLED', 'VOID', 'PAID'].includes(String(selectedTableOrder.orderStatus).toUpperCase());
+                    if (linked.length <= 1 && !isActive) return null;
+                    return (
+                      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {linked.length > 1 && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                            {linked.map(l => (
+                              <span key={l.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 8px', borderRadius: 999, background: l.primary ? '#fff7ed' : '#f1f5f9', border: `1px solid ${l.primary ? '#fdba74' : '#e2e8f0'}`, fontSize: 11, fontWeight: 700, color: '#334155' }}>
+                                {l.tableNumber}{l.primary ? ' (primary)' : ''}
+                                {!l.primary && isActive && (
+                                  <button type="button" disabled={linkedTableBusy} onClick={() => handleRemoveLinkedTable(l.id)} title={`Remove ${l.tableNumber}`} aria-label={`Remove ${l.tableNumber}`} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', fontWeight: 800, padding: 0, fontFamily: 'inherit' }}>
+                                    <FaTimes size={9} />
+                                  </button>
+                                )}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {isActive && (!addTableMode ? (
+                          <button type="button" onClick={() => { setAddTableMode(true); setAddTableTarget(''); }} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', cursor: 'pointer', color: '#f97316', fontSize: 12, fontWeight: 700, padding: 0, fontFamily: 'inherit', alignSelf: 'flex-start' }}>
+                            + Add table
+                          </button>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            <span style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Select Table To Add</span>
+                            <NiceSelect
+                              value={addTableTarget}
+                              onChange={(val) => setAddTableTarget(val)}
+                              placeholder="-- Select a table --"
+                              options={addable.length === 0
+                                ? [{ value: '', label: 'No available tables' }]
+                                : addable.map(t => ({ value: t.id, label: `Table ${t.tableNumber}${t.seatingCapacity ? ` (${t.seatingCapacity} seats)` : ''}${t.section ? ` · ${t.section}` : ''}` }))
+                              }
+                            />
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button type="button" onClick={() => { setAddTableMode(false); setAddTableTarget(''); }} style={{ flex: 1, padding: '5px 10px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#f8fafc', color: '#475569', fontSize: 11, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+                                Cancel
+                              </button>
+                              <button type="button" disabled={!addTableTarget || linkedTableBusy} onClick={handleAddTable} style={{ flex: 1, padding: '5px 10px', borderRadius: 8, border: 'none', background: addTableTarget ? 'linear-gradient(135deg,#f97316,#ea580c)' : '#e2e8f0', color: addTableTarget ? 'white' : '#94a3b8', fontSize: 11, fontWeight: 700, cursor: addTableTarget ? 'pointer' : 'not-allowed', fontFamily: 'inherit', transition: 'all 0.2s' }}>
+                                {linkedTableBusy ? 'Adding…' : 'Add'}
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
 
                   {selectedTableOrder.fulfillmentType === 'DELIVERY' && (() => {
                     const details = parseDeliveryDetails(selectedTableOrder.description);

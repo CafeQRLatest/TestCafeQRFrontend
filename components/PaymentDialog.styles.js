@@ -10,7 +10,7 @@ export const THEMES = {
     primaryLight: '#fff7ed',
     primaryBorder: '#fed7aa',
     primaryOutline: '#fb923c',
-    primaryGradient: 'linear-gradient(135deg, #fb923c, #ea580c)',
+    primaryGradient: '#FF7A00',
     badgeBg: '#fff7ed',
     badgeBorder: '#fed7aa',
     badgeColor: '#c2410c',
@@ -27,7 +27,7 @@ export const THEMES = {
     primaryLight: '#f0fdf4',
     primaryBorder: '#bbf7d0',
     primaryOutline: '#34d399',
-    primaryGradient: 'linear-gradient(135deg, #10b981, #059669)',
+    primaryGradient: '#10b981',
     badgeBg: '#f0fdf4',
     badgeBorder: '#bbf7d0',
     badgeColor: '#15803d',
@@ -63,9 +63,10 @@ export const Card = styled.div`
   max-height: calc(100dvh - 36px);
   overflow-y: auto;
   background: white;
-  border-radius: 20px;
-  padding: 18px 22px;
-  box-shadow: 0 20px 50px -10px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.05);
+  border-radius: 22px;
+  border-top: 3px solid #FF7A00;
+  padding: 20px 24px 22px;
+  box-shadow: 0 30px 60px -20px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(15, 23, 42, 0.04);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -108,8 +109,8 @@ export const Header = styled.div`
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid #f1f5f9;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #f4f6f9;
 
   h2 {
     margin: 0;
@@ -137,12 +138,12 @@ export const Header = styled.div`
 `;
 
 export const CloseButton = styled.button`
-  border: 1px solid #f1f5f9;
-  background: #f8fafc;
+  border: 0;
+  background: #f1f5f9;
   color: #94a3b8;
   cursor: pointer;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   font-size: 13px;
   display: flex;
@@ -165,18 +166,16 @@ export const CloseButton = styled.button`
 // ─── Summary ─────────────────────────────────────────────────────────────────
 
 export const TotalBanner = styled.div`
-  border-radius: 14px;
-  padding: 13px 18px;
-  background: ${props => props.$theme?.name === 'green'
-    ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)'
-    : 'linear-gradient(135deg, #f97316 0%, #ea580c 100%)'};
+  border-radius: 16px;
+  padding: 14px 20px;
+  background: ${props => props.$theme?.name === 'green' ? '#10b981' : '#FF7A00'};
   border: none;
   display: flex;
   justify-content: space-between;
   align-items: center;
   box-shadow: ${props => props.$theme?.name === 'green'
-    ? '0 4px 14px rgba(5, 150, 105, 0.22)'
-    : '0 4px 14px rgba(234, 88, 12, 0.25)'};
+    ? '0 12px 20px -14px rgba(16, 185, 129, 0.9)'
+    : '0 12px 20px -14px rgba(255, 122, 0, 0.9)'};
 
   span {
     font-size: 13px;
@@ -209,10 +208,10 @@ export const TotalBanner = styled.div`
 `;
 
 export const Breakdown = styled.div`
-  border: 1px solid #e2e8f0;
-  border-radius: 14px;
-  background: #f8fafc;
-  padding: 13px 15px;
+  border: 1px solid #f1f5f9;
+  border-radius: 16px;
+  background: #fafbfc;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -469,9 +468,9 @@ export const MethodButton = styled.button`
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: 12px;
   border: ${props => props.$active ? `2px solid ${props.$borderColor}` : `1.5px solid ${props.$borderColor}`};
   background: ${props => props.$bg || '#ffffff'};
   color: ${props => props.$color || '#334155'};
@@ -513,10 +512,10 @@ export const Actions = styled.div`
 
 export const Button = styled.button`
   border: ${props => props.$primary ? 'none' : '1px solid #e2e8f0'};
-  border-radius: 12px;
-  min-height: 42px;
+  border-radius: 14px;
+  min-height: 46px;
   cursor: pointer;
-  background: ${props => props.$primary ? (props.$theme?.primaryGradient || 'linear-gradient(135deg, #fb923c, #ea580c)') : '#f8fafc'};
+  background: ${props => props.$primary ? (props.$theme?.primaryGradient || '#FF7A00') : '#f8fafc'};
   color: ${props => props.$primary ? 'white' : '#475569'};
   font-size: 13px;
   font-weight: 700;
@@ -524,7 +523,7 @@ export const Button = styled.button`
   align-items: center;
   justify-content: center;
   gap: 6px;
-  box-shadow: ${props => props.$primary ? '0 3px 10px rgba(249, 115, 22, 0.22)' : '0 1px 2px rgba(0,0,0,0.02)'};
+  box-shadow: ${props => props.$primary ? '0 10px 18px -12px rgba(255, 122, 0, 0.9)' : 'none'};
   transition: all 0.15s ease;
 
   &:hover {

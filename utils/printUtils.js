@@ -233,7 +233,7 @@ export function toDisplayItems(order) {
 
 function getOrderTypeLabel(order) {
   if (!order) return "";
-  const tableNumber = pickValue(order, ["table_number", "tableNumber"], null);
+  const tableNumber = pickValue(order, ["table_label", "tableLabel", "table_number", "tableNumber"], null);
   if (tableNumber && tableNumber !== null)
     return `Dine in (Table ${tableNumber})`;
   const type = String(pickValue(order, ["fulfillment_type", "fulfillmentType", "order_type", "orderType"], "")).toLowerCase();
@@ -259,7 +259,7 @@ function getTableHighlightLabel(order) {
     return "DELIVERY";
   }
 
-  const tableNumber = String(pickValue(order, ["table_number", "tableNumber"], "")).trim();
+  const tableNumber = String(pickValue(order, ["table_label", "tableLabel", "table_number", "tableNumber"], "")).trim();
   const isIgnoredTable = !tableNumber || ["null", "undefined", "n/a", "na", "-"].includes(tableNumber.toLowerCase());
 
   if (!isIgnoredTable) {

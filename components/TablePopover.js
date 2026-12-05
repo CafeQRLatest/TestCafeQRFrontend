@@ -245,6 +245,9 @@ export default function TablePopover({
   onCancel,
   onPay,
   onMove,
+  linkedTables = [],
+  onAddTable,
+  onRemoveTable,
   onEditTable,
   canCancelOrder = true,
   canPrintOrder = true,
@@ -252,6 +255,9 @@ export default function TablePopover({
   const currencyDecimals = useCurrencyDecimals();
   const currencySymbol = useCurrencySymbol();
   const [showMove, setShowMove] = useState(false);
+  const [targetTableId, setTargetTableId] = useState('');
+  const [showAdd, setShowAdd] = useState(false);
+  const [addTableId, setAddTableId] = useState('');
   const status = useMemo(() => {
     const orderStatusStr = String(order?.orderStatus || order?.order_status || '').toUpperCase();
     const hasLiveOrder = order && !['COMPLETED', 'PAID', 'CANCELLED', 'VOID'].includes(orderStatusStr);
@@ -285,7 +291,7 @@ export default function TablePopover({
       <Card onMouseDown={(event) => event.stopPropagation()}>
         <Header>
           <Title>
-            <h2>Table {table.tableNumber}</h2>
+            <h2>Table {order?.tableLabel || table.tableNumber}</h2>
             <span>{table.seatingCapacity || 0} Seats{table.section ? ` - ${table.section}` : ''}</span>
           </Title>
           <CloseButton type="button" onClick={onClose} aria-label="Close table actions">
@@ -319,7 +325,75 @@ export default function TablePopover({
                   </LinkButton>
                 </InfoLine>
               )}
+              {!['BILLED', 'COMPLETED', 'CANCELLED', 'VOID', 'PAID'].includes(orderStatus) && (
+                <InfoLine>
+                  <span>Joined tables</span>
+                  <LinkButton type="button" onClick={() => setShowAdd(value => !value)}>
+                    + Add table
+                  </LinkButton>
+                </InfoLine>
+              )}
             </InfoStack>
+
+            {linkedTables.length > 1 && (
+              <MoveBox>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {linkedTables.map((linked) => (
+                    <span
+                      key={linked.id}
+                      style={{
+                        display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px',
+                        borderRadius: 999, fontSize: 12, fontWeight: 800, color: '#334155',
+                        background: linked.primary ? '#fff7ed' : '#f1f5f9',
+                        border: `1px solid ${linked.primary ? '#fdba74' : '#e2e8f0'}`,
+                      }}
+                    >
+                      {linked.tableNumber}{linked.primary ? ' (primary)' : ''}
+                      {!linked.primary && !['BILLED', 'COMPLETED', 'CANCELLED', 'VOID', 'PAID'].includes(orderStatus) && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onRemoveTable?.(linked.id)}
+                          title={`Remove ${linked.tableNumber}`}
+                          aria-label={`Remove ${linked.tableNumber}`}
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', padding: 0, display: 'inline-flex' }}
+                        >
+                          <FaTimes size={10} />
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              </MoveBox>
+            )}
+
+            {!['BILLED', 'COMPLETED', 'CANCELLED', 'VOID', 'PAID'].includes(orderStatus) && showAdd && (
+              <MoveBox>
+                <NiceSelect
+                  value={addTableId}
+                  onChange={(val) => setAddTableId(val)}
+                  placeholder="Select table to add..."
+                  options={availableTables
+                    .filter((candidate) => !linkedTables.some((l) => String(l.id) === String(candidate.id)))
+                    .map((candidate) => ({
+                      value: candidate.id,
+                      label: `Table ${candidate.tableNumber} (${candidate.seatingCapacity || 0} seats)${candidate.section ? ` · ${candidate.section}` : ''}`,
+                    }))}
+                />
+                <ActionButton
+                  type="button"
+                  $bg="#ecfdf5"
+                  $color="#047857"
+                  disabled={!addTableId || busy}
+                  onClick={async () => {
+                    const ok = await onAddTable?.(addTableId);
+                    if (ok !== false) { setAddTableId(''); setShowAdd(false); }
+                  }}
+                >
+                  + Add Table
+                </ActionButton>
+              </MoveBox>
+            )}
 
             {!['BILLED', 'COMPLETED', 'CANCELLED', 'VOID', 'PAID'].includes(orderStatus) && showMove && (
               <MoveBox>

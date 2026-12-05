@@ -4,6 +4,7 @@ import * as S from '../CounterSale.styles';
 import PremiumDateTimePicker from '../../PremiumDateTimePicker';
 import { useAuth } from '../../../context/AuthContext';
 import { getTakeawayLabel } from '../../../utils/businessTerms';
+import { selectedTablesLabel } from '../../../utils/tableLabel';
 
 export default function CounterHeader({
   onBack,
@@ -31,7 +32,7 @@ export default function CounterHeader({
               {initialTable
                 ? (initialTable.tableNumber === 'COUNTER'
                   ? (initialTable.orderType === 'DELIVERY' ? 'Delivery Order' : takeawayTitle)
-                  : `Table ${initialTable.tableNumber}`)
+                  : `Table ${selectedTablesLabel(initialTable)}`)
                 : 'Sale Order'}
             </S.CsTitle>
           </div>

@@ -138,7 +138,7 @@ function customerLabel(order) {
 
 function fulfillmentLabel(order) {
   if (order?.tableNumber || order?.table_number) {
-    return `Dine In (Table ${order.tableNumber || order.table_number})`;
+    return `Dine In (Table ${order.tableLabel || order.tableNumber || order.table_number})`;
   }
   const ft = String(order?.fulfillmentType || order?.fulfillment_type || '').toUpperCase();
   if (ft === 'DELIVERY') return 'Delivery';
@@ -867,6 +867,7 @@ export async function downloadPublicInvoicePdf(dto) {
     customerAddress: dto.customerAddress,
     customerGstin: dto.customerGstin,
     tableNumber: dto.tableNumber,
+    tableLabel: dto.tableLabel,
     fulfillmentType: dto.fulfillmentType,
     paymentMethod: dto.paymentMethod,
     referenceNo: (dto.paymentSplits && dto.paymentSplits.length > 1) ? 'MIXED' : (dto.paymentMethod || ''),

@@ -188,7 +188,7 @@ function markPrinted(orderId, kind = 'bill') {
 function getOrderTypeLabelLocal(order) {
   if (!order) return '';
   if (order.tableNumber && order.tableNumber !== null) {
-    return `Dine in (Table ${order.tableNumber})`;
+    return `Dine in (Table ${order.tableLabel || order.tableNumber})`;
   }
   const type = String(order.fulfillmentType || '').toUpperCase();
   if (type === 'PARCEL' || type === 'TAKEAWAY') return 'Takeaway';

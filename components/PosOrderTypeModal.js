@@ -45,11 +45,16 @@ import {
 import api from '../utils/api';
 import { autoOpenCashDrawerAfterSettle, CASH_DRAWER_TRIGGERS } from '../utils/cashDrawer';
 import CashDrawerButton from './CashDrawerButton';
+import { isMergeCandidate } from '../utils/mergeableOrders';
 import { useAuth } from '../context/AuthContext';
 import { getTakeawayLabel } from '../utils/businessTerms';
 import { useNotification } from '../context/NotificationContext';
 import { formatTzDate } from '../utils/timezoneUtils';
 import { subscribeLiveOrderChanges } from '../utils/liveOrderStream';
+import { registerOrderTableKeys } from '../utils/tableOrderIndex';
+import { cubeTableLabel } from '../utils/tableLabel';
+import { normalizeOrder } from '../utils/normalizeOrder';
+import { isKnownOffline } from '../utils/networkState';
 import { downloadInvoicePdf, generateInvoicePdfDoc } from '../utils/invoicePdf';
 import { sendWhatsAppBillWithPdf } from '../utils/whatsappBill';
 import {
@@ -277,24 +282,35 @@ function orderCubeStyle(status) {
   return { bg: '#ef4444', fg: '#ffffff', border: '#dc2626', label: 'Occupied' };
 }
 
-function orderStatusBadgeStyle(status) {
-  const s = String(status || '').toUpperCase();
-  if (s === 'BILLED') {
-    return { bg: '#ecfdf5', color: '#047857', border: '#86efac' };
-  }
-  if (s === 'READY') {
-    return { bg: '#f0fdf4', color: '#15803d', border: '#86efac' };
-  }
-  if (s === 'KITCHEN' || s === 'CONFIRMED') {
-    return { bg: '#fff7ed', color: '#c2410c', border: '#fdba74' };
-  }
-  if (s === 'IN_PROGRESS' || s === 'OUT_FOR_DELIVERY') {
-    return { bg: '#fff7ed', color: '#c2410c', border: '#fdba74' };
-  }
-  return { bg: '#f8fafc', color: '#475569', border: '#e2e8f0' };
+
+
+
+/* ─── Compact icon-over-label action button used on live order cards ─── */
+const CARD_TOOL_TONES = {
+  sky:    { fg: '#0284c7', bg: '#f0f9ff', bd: '#bae6fd' },
+  green:  { fg: '#059669', bg: '#ecfdf5', bd: '#a7f3d0' },
+  orange: { fg: '#ea580c', bg: '#fff7ed', bd: '#fed7aa' },
+  violet: { fg: '#7c3aed', bg: '#faf5ff', bd: '#e9d5ff' },
+  teal:   { fg: '#0d9488', bg: '#f0fdfa', bd: '#99f6e4' },
+  rose:   { fg: '#e11d48', bg: '#fff1f2', bd: '#fecdd3' },
+};
+
+function CardToolBtn({ tone = 'sky', icon: Icon, label, busyLabel, doneLabel, busy = false, done = false, disabled = false, title, onClick }) {
+  const t = CARD_TOOL_TONES[tone] || CARD_TOOL_TONES.sky;
+  return (
+    <button
+      type="button"
+      className={`lob-tool${busy ? ' is-busy' : ''}${done ? ' is-done' : ''}`}
+      style={{ '--tfg': t.fg, '--tbg': t.bg, '--tbd': t.bd }}
+      disabled={disabled}
+      title={title}
+      onClick={() => { if (!disabled) onClick && onClick(); }}
+    >
+      {busy ? <FaSpinner size={13} className="lob-spin" /> : done ? <FaCheck size={12} /> : <Icon size={13} />}
+      <span>{busy ? (busyLabel || label) : done ? (doneLabel || label) : label}</span>
+    </button>
+  );
 }
-
-
 
 /* ─── Live Order Board Subcomponent (Vertical List & Responsive Cards) ─── */
 function LiveOrderBoardView({
@@ -323,8 +339,9 @@ function LiveOrderBoardView({
     <div style={S.boardWrap}>
       {/* Board Header */}
       <div style={S.boardHeader}>
-        <span style={S.boardCountText}>
-          Live Orders (<strong>{ordersList.length}</strong>)
+        <span className="lob-board-title">
+          Live Orders
+          <span className="lob-board-count">{ordersList.length}</span>
         </span>
       </div>
 
@@ -336,9 +353,9 @@ function LiveOrderBoardView({
               className="board-new-order-card"
               style={{
                 minHeight: 200,
-                border: '2px dashed #f97316',
-                background: '#ffffff',
-                borderRadius: 12,
+                border: '2px dashed #fdba74',
+                background: 'linear-gradient(180deg, #ffffff, #fff7ed)',
+                borderRadius: 22,
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
@@ -378,7 +395,6 @@ function LiveOrderBoardView({
           )}
 
           {ordersList.map(order => {
-            const statusBadge = orderStatusBadgeStyle(order.orderStatus);
             const isTable = Boolean(order.tableNumber);
             const s = String(order.orderStatus || '').toUpperCase();
             const isBilled = s === 'BILLED';
@@ -395,395 +411,148 @@ function LiveOrderBoardView({
             const hasInvoice = Boolean(clickedActions[order.id]?.invoice);
             const hasEdited = Boolean(clickedActions[order.id]?.edit);
 
+            const tokenNo = order.dailyBillNo || order.orderNo || order.order_no || String(order.id).slice(0, 8);
+            const cleanToken = String(tokenNo).replace(/^[#\s]+/, '');
+            const tableNames = String(order.tableLabel || order.tableNumber || '')
+              .split(/\s*\+\s*/)
+              .map(n => n.trim())
+              .filter(Boolean);
+            const canChangeTable = Boolean(onChangeTable) && !['COMPLETED', 'CANCELLED', 'VOID'].includes(s);
+            const showPrint = canPrintOrder !== false;
+            const toolCount = (showPrint ? 2 : 0) + 2 + (canCancelOrder ? 1 : 0);
+            const hasMeta = Boolean(order.customerPhone || order.customerName || order.deliveryAddress);
+            const note = order.notes || order.remarks || order.specialInstructions;
+
             return (
               <div
                 key={order.id}
-                className="board-list-card"
-                style={{
-                  ...S.boardCard,
-                  background: '#ffffff',
-                  border: isBilled ? '1.5px solid #86efac' : '1.5px solid #fed7aa',
-                  boxShadow: isBilled 
-                    ? '0 4px 12px rgba(16, 185, 129, 0.08), 0 1px 3px rgba(0,0,0,0.03)' 
-                    : '0 4px 12px rgba(249, 115, 22, 0.08), 0 1px 3px rgba(0,0,0,0.03)',
-                  borderRadius: 12,
-                  padding: '10px 11px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 7,
-                  height: '100%',
-                  boxSizing: 'border-box',
-                }}
+                className={`lob-card${isBilled ? ' is-billed' : ''}`}
                 onClick={() => onSelectOrder && onSelectOrder(order)}
               >
-                {/* ── Section 1: Header (Token / Table + Status + Time) ── */}
-                <div className="board-card-header" style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  paddingBottom: 7,
-                  borderBottom: '1px solid #f1f5f9',
-                }}>
-                  {(() => {
-                    const tokenNo = order.dailyBillNo || order.orderNo || order.order_no || String(order.id).slice(0, 8);
-                    const cleanToken = String(tokenNo).replace(/^[#\s]+/, '');
-
-                    return (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span className="board-card-token" style={{
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          color: '#0f172a',
-                          background: '#f1f5f9',
-                          border: '1px solid #e2e8f0',
-                          padding: '2px 8px',
-                          borderRadius: 6,
-                          letterSpacing: '0.02em',
-                        }}>
-                          #{cleanToken}
-                        </span>
-                        {isTable && (
-                          <span
-                            className="board-card-table"
-                            style={{
-                              background: isBilled ? '#ecfdf5' : '#ffedd5',
-                              color: isBilled ? '#065f46' : '#9a3412',
-                              border: isBilled ? '1.5px solid #10b981' : '1.5px solid #f97316',
-                              fontSize: 13.5,
-                              fontWeight: 800,
-                              padding: '2px 8px',
-                              borderRadius: 7,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 5,
-                              whiteSpace: 'nowrap',
-                              boxShadow: '0 2px 4px rgba(0,0,0,0.05)',
-                              cursor: onChangeTable && !['COMPLETED', 'CANCELLED', 'VOID'].includes(String(order.orderStatus || '').toUpperCase()) ? 'pointer' : 'default',
-                              transition: 'all 0.15s ease'
-                            }}
-                            onClick={(e) => {
-                              if (onChangeTable && !['COMPLETED', 'CANCELLED', 'VOID'].includes(String(order.orderStatus || '').toUpperCase())) {
-                                e.stopPropagation();
-                                onChangeTable(order);
-                              }
-                            }}
-                            title={onChangeTable && !['COMPLETED', 'CANCELLED', 'VOID'].includes(String(order.orderStatus || '').toUpperCase()) ? `Click to change table (Current: Table ${order.tableNumber})` : `Table ${order.tableNumber}`}
-                          >
-                            <FaChair size={12} style={{ opacity: 0.9, flexShrink: 0 }} />
-                            <span>{order.tableNumber}</span>
-                            {onChangeTable && !['COMPLETED', 'CANCELLED', 'VOID'].includes(String(order.orderStatus || '').toUpperCase()) && (
-                              <FaExchangeAlt size={9} style={{ opacity: 0.7, marginLeft: 2, flexShrink: 0 }} />
-                            )}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })()}
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <span className="board-card-status" style={{
-                      ...S.cardStatusBadge,
-                      background: isBilled 
-                        ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)' 
-                        : 'linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%)',
-                      color: isBilled ? '#ffffff' : '#c2410c',
-                      border: isBilled ? '1px solid #059669' : '1px solid #fdba74',
-                      fontWeight: 700,
-                      fontSize: 9.5,
-                      padding: '2px 8px',
-                      borderRadius: 14,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 3.5,
-                    }}>
-                      {isBilled ? (
-                        <>
-                          <FaCheckCircle size={8.5} />
-                          <span>BILLED</span>
-                        </>
-                      ) : (
-                        <>
-                          <span style={{
-                            width: 5,
-                            height: 5,
-                            borderRadius: '50%',
-                            background: '#ea580c',
-                            display: 'inline-block',
-                          }} />
-                          <span>{String(order.orderStatus || '').toUpperCase() === 'KITCHEN' ? 'ORDERED' : String(order.orderStatus || 'ORDERED').replace(/_/g, ' ')}</span>
-                        </>
-                      )}
-                    </span>
-                    <span className="board-card-time" style={{
-                      ...S.cardTimeBadge,
-                      fontSize: 10,
-                      fontWeight: 500,
-                      color: '#64748b',
-                      background: '#f8fafc',
-                      padding: '2px 6px',
-                      borderRadius: 5,
-                      border: '1px solid #e2e8f0',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 3,
-                    }}>
-                      <FaClock size={8.5} style={{ color: isBilled ? '#10b981' : '#f97316' }} />
-                      {formatOrderTime(order.orderDate || order.order_date || order.createdAt || order.updatedAt, timezone)}
+                {/* Header: token + status on the left, time on the right */}
+                <div className="lob-head">
+                  <div className="lob-head-left">
+                    <span className="lob-token">#{cleanToken}</span>
+                    <span className="lob-status">
+                      {isBilled ? <FaCheckCircle size={9} /> : <span className="lob-dot" />}
+                      {isBilled
+                        ? 'Billed'
+                        : (s === 'KITCHEN' ? 'Ordered' : String(order.orderStatus || 'Ordered').replace(/_/g, ' ').toLowerCase())}
                     </span>
                   </div>
+                  <span className="lob-time">
+                    <FaClock size={9} />
+                    {formatOrderTime(order.orderDate || order.order_date || order.createdAt || order.updatedAt, timezone)}
+                  </span>
                 </div>
 
-                {/* Optional Customer Info row (Phone / Customer Name) */}
-                {(order.customerPhone || order.customerName) && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 10.5, color: '#64748b', padding: '0 2px' }}>
+                {/* Tables: one chip per table so merged tables stay readable */}
+                {isTable && (
+                  <div
+                    className={`lob-tables${canChangeTable ? ' can-change' : ''}`}
+                    onClick={(e) => {
+                      if (!canChangeTable) return;
+                      e.stopPropagation();
+                      onChangeTable(order);
+                    }}
+                    title={canChangeTable
+                      ? `Click to change table (Current: Table ${order.tableLabel || order.tableNumber})`
+                      : `Table ${order.tableLabel || order.tableNumber}`}
+                  >
+                    <FaChair size={12} className="lob-tables-icon" />
+                    <div className="lob-table-chips">
+                      {tableNames.map((name, i) => (
+                        <span key={`${name}-${i}`} className="lob-table-chip">{name}</span>
+                      ))}
+                    </div>
+                    {canChangeTable && <FaExchangeAlt size={10} className="lob-tables-swap" />}
+                  </div>
+                )}
+
+                {hasMeta && (
+                  <div className="lob-meta">
                     {order.customerName && (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 600, color: '#334155' }}>
-                        <FaUser size={8} style={{ color: '#94a3b8' }} />
-                        {order.customerName}
-                      </span>
+                      <span><FaUser size={9} />{order.customerName}</span>
                     )}
                     {order.customerPhone && (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                        <FaPhoneAlt size={8} style={{ color: '#94a3b8' }} />
-                        {order.customerPhone}
-                      </span>
+                      <span><FaPhoneAlt size={9} />{order.customerPhone}</span>
+                    )}
+                    {order.deliveryAddress && (
+                      <span className="lob-meta-address"><FaMapMarkerAlt size={9} /><em>{order.deliveryAddress}</em></span>
                     )}
                   </div>
                 )}
 
-                {order.deliveryAddress && (
-                  <div style={S.cardAddress}>
-                    <FaMapMarkerAlt size={9} style={{ color: '#0284c7', flexShrink: 0 }} />
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {order.deliveryAddress}
-                    </span>
-                  </div>
-                )}
-
-                {/* ── Section 2: Full Itemized Lines List ── */}
+                {/* Items */}
                 {Array.isArray(order.lines) && order.lines.length > 0 && (
-                  <div className="board-card-items-box" style={{
-                    ...S.boardItemsBox,
-                    background: '#f8fafc',
-                    borderRadius: 8,
-                    border: '1px solid #eef2f6',
-                    padding: '6px 8px',
-                    margin: 0,
-                    gap: 4,
-                    maxHeight: 80,
-                  }}>
+                  <ul className="lob-items">
                     {order.lines.map((item, idx) => (
-                      <div key={idx} className="board-card-item-row" style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        fontSize: 11,
-                        lineHeight: 1.3,
-                      }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, maxWidth: '72%' }}>
-                          <span className="board-card-item-qty" style={{
-                            background: '#e2e8f0',
-                            color: '#1e293b',
-                            fontSize: 9.5,
-                            fontWeight: 700,
-                            padding: '1px 5px',
-                            borderRadius: 4,
-                            flexShrink: 0,
-                          }}>
-                            {lineQtyText(item)}x
-                          </span>
-                          <span className="board-card-item-name" style={{
-                            color: '#1e293b',
-                            fontWeight: 600,
-                            fontSize: 11.5,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}>
-                            {item.productName || item.itemName || item.name || 'Item'}
-                          </span>
-                        </div>
-                        <span className="board-card-item-price" style={{
-                          color: '#334155',
-                          fontWeight: 700,
-                          fontSize: 11.5,
-                          flexShrink: 0,
-                          marginLeft: 4,
-                        }}>
-                          {money(getItemLineTotal(item), sym, currencyDecimals)}
-                        </span>
-                      </div>
+                      <li key={idx} className="lob-item">
+                        <span className="lob-item-qty">{lineQtyText(item)}×</span>
+                        <span className="lob-item-name">{item.productName || item.itemName || item.name || 'Item'}</span>
+                        <span className="lob-item-price">{money(getItemLineTotal(item), sym, currencyDecimals)}</span>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 )}
 
-                {/* Special Notes / Instructions */}
-                {(order.notes || order.remarks || order.specialInstructions) && (
-                  <div className="board-card-note-alert" style={{
-                    ...S.boardNoteAlert,
-                    borderRadius: 6,
-                    padding: '3px 8px',
-                    fontSize: 10.5,
-                  }}>
-                    <strong>Note:</strong> {order.notes || order.remarks || order.specialInstructions}
-                  </div>
+                {note && (
+                  <div className="lob-note"><strong>Note</strong>{note}</div>
                 )}
 
-                {/* ── Section 3: Summary & Total Amount ── */}
-                <div className="board-card-summary-row" style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  paddingTop: 6,
-                  borderTop: '1px solid #f1f5f9',
-                  marginTop: 1,
-                }}>
-                  <span className="board-card-item-count" style={{
-                    fontSize: 10.5,
-                    fontWeight: 600,
-                    color: '#64748b',
-                    background: '#f1f5f9',
-                    padding: '2px 8px',
-                    borderRadius: 12,
-                    border: '1px solid #e2e8f0'
-                  }}>
+                {/* Footer: count + total */}
+                <div className="lob-foot">
+                  <span className="lob-count">
                     {sumQtyText(order.lines || [])} {itemCount === 1 ? 'item' : 'items'}
                   </span>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
-                    <span className="board-card-total-label" style={{ fontSize: 11, color: '#94a3b8', fontWeight: 600 }}>Total</span>
-                    <span className="board-card-total-amount" style={{
-                      fontSize: 16.5,
-                      fontWeight: 800,
-                      color: isBilled ? '#047857' : '#0f172a',
-                      letterSpacing: '-0.02em',
-                    }}>
-                      {money(order.grandTotal, sym, currencyDecimals)}
-                    </span>
+                  <div className="lob-total">
+                    <span className="lob-total-label">Total</span>
+                    <span className="lob-total-amount">{money(order.grandTotal, sym, currencyDecimals)}</span>
                   </div>
                 </div>
 
-                {/* ── Section 4: Action Buttons (Always Pinned to Bottom) ── */}
-                <div className="board-card-actions" style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                  alignItems: 'stretch',
-                  marginTop: 'auto',
-                  paddingTop: 8,
-                  borderTop: '1px solid #f8fafc',
-                }} onClick={e => e.stopPropagation()}>
-                  {/* Row 1: Auxiliary action buttons (Bill, KOT, Invoice, Edit, Cancel) */}
-                  {(() => {
-                    const showPrint = canPrintOrder !== false;
-                    const totalCols = (showPrint ? 2 : 0) + 2 + (canCancelOrder ? 1 : 0);
-                    return (
-                      <div className="board-card-aux-row" style={{
-                        display: 'grid',
-                        gridTemplateColumns: `repeat(${totalCols}, 1fr)`,
-                        gap: 4,
-                        width: '100%'
-                      }}>
-                        {showPrint && (
-                          <button
-                            type="button"
-                            className={`pos-action-bar-btn ${isBillBusy ? 'btn-is-busy' : ''}`}
-                            disabled={isThisOrderBusy}
-                      style={{
-                        ...S.actionBarBtn,
-                        height: 29,
-                        padding: '0 3px',
-                        borderRadius: 6,
-                        fontSize: 11,
-                        fontWeight: hasBilled ? 700 : 600,
-                        gap: 3,
-                        letterSpacing: '-0.01em',
-                        border: isBillBusy ? '1px solid #38bdf8' : (hasBilled ? '1px solid #86efac' : '1px solid #e2e8f0'),
-                        background: isBillBusy ? '#f0f9ff' : (hasBilled ? '#f0fdf4' : (isThisOrderBusy ? '#f8fafc' : '#ffffff')),
-                        color: isBillBusy ? '#0284c7' : (hasBilled ? '#15803d' : (isThisOrderBusy ? '#94a3b8' : '#475569')),
-                        boxShadow: isBillBusy ? '0 0 0 1px #38bdf8' : (hasBilled ? '0 1px 2px rgba(16,185,129,0.1)' : '0 1px 2px rgba(0,0,0,0.02)'),
-                        cursor: isThisOrderBusy ? 'not-allowed' : 'pointer',
-                        pointerEvents: isThisOrderBusy ? 'none' : 'auto',
-                        opacity: isThisOrderBusy && !isBillBusy ? 0.55 : 1,
-                      }}
-                      onClick={() => {
-                        if (isThisOrderBusy) return;
-                        onPrintBill && onPrintBill(order);
-                      }}
-                      title={isBillBusy ? "Processing Bill..." : (hasBilled ? "Bill already printed (Click to re-print)" : "Print Bill")}
-                    >
-                      {isBillBusy ? (
-                        <FaSpinner size={10.5} style={{ color: '#0284c7', flexShrink: 0, animation: 'spin 0.8s linear infinite' }} />
-                      ) : hasBilled ? (
-                        <FaCheck size={9} style={{ color: '#15803d', flexShrink: 0 }} />
-                      ) : (
-                        <FaPrint size={10.5} style={{ color: isThisOrderBusy ? '#94a3b8' : '#0284c7', flexShrink: 0 }} />
-                      )}
-                      <span>{isBillBusy ? 'Bill...' : (hasBilled ? 'Billed' : 'Bill')}</span>
-                    </button>
-                    )}
-
+                {/* Actions */}
+                <div className="lob-actions" onClick={e => e.stopPropagation()}>
+                  <div className="lob-tools" style={{ gridTemplateColumns: `repeat(${toolCount}, minmax(0, 1fr))` }}>
                     {showPrint && (
-                    <button
-                      type="button"
-                      className={`pos-action-bar-btn ${isKotBusy ? 'btn-is-busy' : ''}`}
-                      disabled={isThisOrderBusy}
-                      style={{
-                        ...S.actionBarBtn,
-                        height: 29,
-                        padding: '0 3px',
-                        borderRadius: 6,
-                        fontSize: 11,
-                        fontWeight: hasKot ? 700 : 600,
-                        gap: 3,
-                        letterSpacing: '-0.01em',
-                        border: isKotBusy ? '1px solid #fdba74' : (hasKot ? '1px solid #fed7aa' : '1px solid #e2e8f0'),
-                        background: isKotBusy ? '#fff7ed' : (hasKot ? '#fff7ed' : (isThisOrderBusy ? '#f8fafc' : '#ffffff')),
-                        color: isKotBusy ? '#ea580c' : (hasKot ? '#c2410c' : (isThisOrderBusy ? '#94a3b8' : '#475569')),
-                        boxShadow: isKotBusy ? '0 0 0 1px #fdba74' : (hasKot ? '0 1px 2px rgba(234,88,12,0.1)' : '0 1px 2px rgba(0,0,0,0.02)'),
-                        cursor: isThisOrderBusy ? 'not-allowed' : 'pointer',
-                        pointerEvents: isThisOrderBusy ? 'none' : 'auto',
-                        opacity: isThisOrderBusy && !isKotBusy ? 0.55 : 1,
-                      }}
-                      onClick={() => {
-                        if (isThisOrderBusy) return;
-                        onPrintKot && onPrintKot(order);
-                      }}
-                      title={isKotBusy ? "Processing KOT..." : (hasKot ? "KOT sent to kitchen (Click to re-print)" : "Print KOT")}
-                    >
-                      {isKotBusy ? (
-                        <FaSpinner size={10.5} style={{ color: '#ea580c', flexShrink: 0, animation: 'spin 0.8s linear infinite' }} />
-                      ) : hasKot ? (
-                        <FaCheck size={9} style={{ color: '#c2410c', flexShrink: 0 }} />
-                      ) : (
-                        <FaUtensils size={10.5} style={{ color: isThisOrderBusy ? '#94a3b8' : '#ea580c', flexShrink: 0 }} />
-                      )}
-                      <span>{isKotBusy ? 'KOT...' : (hasKot ? 'Sent' : 'KOT')}</span>
-                    </button>
+                      <CardToolBtn
+                        tone="green"
+                        icon={FaPrint}
+                        label="Bill"
+                        busyLabel="Bill…"
+                        doneLabel="Billed"
+                        busy={isBillBusy}
+                        done={hasBilled}
+                        disabled={isThisOrderBusy}
+                        title={isBillBusy ? 'Processing Bill...' : (hasBilled ? 'Bill already printed (Click to re-print)' : 'Print Bill')}
+                        onClick={() => onPrintBill && onPrintBill(order)}
+                      />
                     )}
-
-                    <button
-                      type="button"
-                      className={`pos-action-bar-btn ${isInvoiceBusy ? 'btn-is-busy' : ''}`}
+                    {showPrint && (
+                      <CardToolBtn
+                        tone="orange"
+                        icon={FaUtensils}
+                        label="KOT"
+                        busyLabel="KOT…"
+                        doneLabel="Sent"
+                        busy={isKotBusy}
+                        done={hasKot}
+                        disabled={isThisOrderBusy}
+                        title={isKotBusy ? 'Processing KOT...' : (hasKot ? 'KOT sent to kitchen (Click to re-print)' : 'Print KOT')}
+                        onClick={() => onPrintKot && onPrintKot(order)}
+                      />
+                    )}
+                    <CardToolBtn
+                      tone="violet"
+                      icon={FaFileInvoice}
+                      label="Invoice"
+                      busyLabel="PDF…"
+                      doneLabel="Saved"
+                      busy={isInvoiceBusy}
+                      done={hasInvoice}
                       disabled={isThisOrderBusy}
-                      style={{
-                        ...S.actionBarBtn,
-                        height: 29,
-                        padding: '0 3px',
-                        borderRadius: 6,
-                        fontSize: 11,
-                        fontWeight: hasInvoice ? 700 : 600,
-                        gap: 3,
-                        letterSpacing: '-0.01em',
-                        border: isInvoiceBusy ? '1px solid #d8b4fe' : (hasInvoice ? '1px solid #e9d5ff' : '1px solid #e2e8f0'),
-                        background: isInvoiceBusy ? '#faf5ff' : (hasInvoice ? '#faf5ff' : (isThisOrderBusy ? '#f8fafc' : '#ffffff')),
-                        color: isInvoiceBusy ? '#7c3aed' : (hasInvoice ? '#6d28d9' : (isThisOrderBusy ? '#94a3b8' : '#475569')),
-                        boxShadow: isInvoiceBusy ? '0 0 0 1px #d8b4fe' : (hasInvoice ? '0 1px 2px rgba(124,58,237,0.1)' : '0 1px 2px rgba(0,0,0,0.02)'),
-                        cursor: isThisOrderBusy ? 'not-allowed' : 'pointer',
-                        pointerEvents: isThisOrderBusy ? 'none' : 'auto',
-                        opacity: isThisOrderBusy && !isInvoiceBusy ? 0.55 : 1,
-                      }}
+                      title={isInvoiceBusy ? 'Downloading Invoice...' : (hasInvoice ? 'Invoice downloaded (Click to re-download)' : 'Download Invoice PDF')}
                       onClick={async () => {
-                        if (isThisOrderBusy) return;
                         if (onDownloadInvoice) {
                           await onDownloadInvoice(order);
                         } else {
@@ -794,125 +563,42 @@ function LiveOrderBoardView({
                           }
                         }
                       }}
-                      title={isInvoiceBusy ? "Downloading Invoice..." : (hasInvoice ? "Invoice downloaded (Click to re-download)" : "Download Invoice PDF")}
-                    >
-                      {isInvoiceBusy ? (
-                        <FaSpinner size={10.5} style={{ color: '#7c3aed', flexShrink: 0, animation: 'spin 0.8s linear infinite' }} />
-                      ) : hasInvoice ? (
-                        <FaCheck size={9} style={{ color: '#6d28d9', flexShrink: 0 }} />
-                      ) : (
-                        <FaFileInvoice size={10.5} style={{ color: isThisOrderBusy ? '#94a3b8' : '#7c3aed', flexShrink: 0 }} />
-                      )}
-                      <span>{isInvoiceBusy ? 'PDF...' : (hasInvoice ? 'Saved' : 'Invoice')}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`pos-action-bar-btn ${isEditBusy ? 'btn-is-busy' : ''}`}
+                    />
+                    <CardToolBtn
+                      tone="teal"
+                      icon={FaEdit}
+                      label="Edit"
+                      busyLabel="Edit…"
+                      doneLabel="Edited"
+                      busy={isEditBusy}
+                      done={hasEdited}
                       disabled={isThisOrderBusy}
-                      style={{
-                        ...S.actionBarBtn,
-                        height: 29,
-                        padding: '0 3px',
-                        borderRadius: 6,
-                        fontSize: 11,
-                        fontWeight: hasEdited ? 700 : 600,
-                        gap: 3,
-                        letterSpacing: '-0.01em',
-                        border: isEditBusy ? '1px solid #5eead4' : (hasEdited ? '1px solid #99f6e4' : '1px solid #e2e8f0'),
-                        background: isEditBusy ? '#f0fdfa' : (hasEdited ? '#f0fdfa' : (isThisOrderBusy ? '#f8fafc' : '#ffffff')),
-                        color: isEditBusy ? '#0d9488' : (hasEdited ? '#0f766e' : (isThisOrderBusy ? '#94a3b8' : '#475569')),
-                        boxShadow: isEditBusy ? '0 0 0 1px #5eead4' : (hasEdited ? '0 1px 2px rgba(13,148,136,0.1)' : '0 1px 2px rgba(0,0,0,0.02)'),
-                        cursor: isThisOrderBusy ? 'not-allowed' : 'pointer',
-                        pointerEvents: isThisOrderBusy ? 'none' : 'auto',
-                        opacity: isThisOrderBusy && !isEditBusy ? 0.55 : 1,
-                      }}
-                      onClick={() => {
-                        if (isThisOrderBusy) return;
-                        onEditOrder && onEditOrder(order);
-                      }}
-                      title={isEditBusy ? "Opening editor..." : (hasEdited ? "Order edited (Click to edit again)" : "Edit Order")}
-                    >
-                      {isEditBusy ? (
-                        <FaSpinner size={10.5} style={{ color: '#0d9488', flexShrink: 0, animation: 'spin 0.8s linear infinite' }} />
-                      ) : hasEdited ? (
-                        <FaCheck size={9} style={{ color: '#0f766e', flexShrink: 0 }} />
-                      ) : (
-                        <FaEdit size={10.5} style={{ color: isThisOrderBusy ? '#94a3b8' : '#0d9488', flexShrink: 0 }} />
-                      )}
-                      <span>{isEditBusy ? 'Edit...' : (hasEdited ? 'Edited' : 'Edit')}</span>
-                    </button>
-
+                      title={isEditBusy ? 'Opening editor...' : (hasEdited ? 'Order edited (Click to edit again)' : 'Edit Order')}
+                      onClick={() => onEditOrder && onEditOrder(order)}
+                    />
                     {canCancelOrder && (
-                      <button
-                        type="button"
-                        className="pos-action-bar-btn pos-action-bar-btn-cancel"
+                      <CardToolBtn
+                        tone="rose"
+                        icon={FaTimesCircle}
+                        label="Cancel"
                         disabled={isThisOrderBusy}
-                        style={{
-                          ...S.actionBarBtnCancel,
-                          height: 29,
-                          padding: '0 3px',
-                          borderRadius: 6,
-                          fontSize: 11,
-                          fontWeight: 600,
-                          border: '1px solid #fecdd3',
-                          gap: 3,
-                          letterSpacing: '-0.01em',
-                          boxShadow: '0 1px 2px rgba(225,29,72,0.04)',
-                          cursor: isThisOrderBusy ? 'not-allowed' : 'pointer',
-                          pointerEvents: isThisOrderBusy ? 'none' : 'auto',
-                          opacity: isThisOrderBusy ? 0.55 : 1,
-                        }}
-                        onClick={() => {
-                          if (isThisOrderBusy) return;
-                          onCancelOrder && onCancelOrder(order);
-                        }}
                         title="Cancel Order"
-                      >
-                        <FaTimesCircle size={10.5} style={{ color: '#e11d48', flexShrink: 0 }} />
-                        <span>Cancel</span>
-                      </button>
+                        onClick={() => onCancelOrder && onCancelOrder(order)}
+                      />
                     )}
                   </div>
-                    );
-                  })()}
 
-                  {/* Row 2: Prominent Centered Settle Payment Button */}
                   {canSettlePayment !== false && (
-                  <div className="board-card-settle-wrap" style={{ display: 'flex', justifyContent: 'center', width: '100%' }}>
                     <button
                       type="button"
-                      className="pos-settle-primary-btn"
+                      className="lob-settle"
                       disabled={isThisOrderBusy}
-                      style={{
-                        ...S.actionBtnPrimaryCentered,
-                        height: 35,
-                        padding: '0 14px',
-                        borderRadius: 9,
-                        fontSize: 12.5,
-                        fontWeight: 700,
-                        gap: 6,
-                        width: '100%',
-                        background: isBilled 
-                          ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)' 
-                          : 'linear-gradient(135deg, #fb923c 0%, #ea580c 100%)',
-                        boxShadow: isBilled 
-                          ? '0 2px 6px rgba(16, 185, 129, 0.3)' 
-                          : '0 2px 6px rgba(234, 88, 12, 0.3)',
-                        cursor: isThisOrderBusy ? 'not-allowed' : 'pointer',
-                        pointerEvents: isThisOrderBusy ? 'none' : 'auto',
-                        opacity: isThisOrderBusy ? 0.65 : 1,
-                      }}
-                      onClick={() => {
-                        if (isThisOrderBusy) return;
-                        onSettleOrder && onSettleOrder(order);
-                      }}
                       title="Settle Payment"
+                      onClick={() => onSettleOrder && onSettleOrder(order)}
                     >
-                      <FaCreditCard size={13} style={{ flexShrink: 0 }} />
+                      <FaCreditCard size={14} />
                       <span>Settle Payment</span>
                     </button>
-                  </div>
                   )}
                 </div>
               </div>
@@ -1139,9 +825,17 @@ export default function PosOrderTypeModal({
 
   // Change Table state (for transferring live table orders)
   const [changeTableOrder, setChangeTableOrder] = useState(null);
+  // Add / remove joined tables on a running order (same API calls as orders.js and the sales.js popover).
+  const [linkedTableBusy, setLinkedTableBusy] = useState(false);
   const [changeTableSearch, setChangeTableSearch] = useState('');
   const [changeTableFloor, setChangeTableFloor] = useState('ALL');
   const [changeTableBusy, setChangeTableBusy] = useState(false);
+  // "Merge table" mode: picking a table adds it to the order instead of moving the order
+  const [changeTableJoin, setChangeTableJoin] = useState(false);
+  const [changeTableJoinSel, setChangeTableJoinSel] = useState([]);
+  useEffect(() => {
+    if (!changeTableOrder) { setChangeTableJoin(false); setChangeTableJoinSel([]); }
+  }, [changeTableOrder]);
 
   const handleLocalPrintDone = useCallback(() => {
     const printedOrder = printOrder;
@@ -1154,6 +848,26 @@ export default function PosOrderTypeModal({
 
   // Available tables filtering state
   const [tableSearch, setTableSearch] = useState('');
+  // Combine tables: grid becomes multi-select, first pick is the primary table.
+  const [combineMode, setCombineMode] = useState(false);
+  const [combineSelection, setCombineSelection] = useState([]);
+  // Offline-queued creates drop additionalTableIds on the backend, so hide "Combine tables" while offline.
+  const [offline, setOffline] = useState(() => isKnownOffline());
+  useEffect(() => {
+    const sync = (e) => setOffline(e?.detail?.offline ?? isKnownOffline());
+    sync();
+    window.addEventListener('cafeqr-network-state', sync);
+    window.addEventListener('online', sync);
+    window.addEventListener('offline', sync);
+    return () => {
+      window.removeEventListener('cafeqr-network-state', sync);
+      window.removeEventListener('online', sync);
+      window.removeEventListener('offline', sync);
+    };
+  }, []);
+  useEffect(() => {
+    if (offline) { setCombineMode(false); setCombineSelection([]); }
+  }, [offline]);
 
   const sym = config?.currencySymbol || '';
   const isMountedRef = useRef(true);
@@ -1272,6 +986,9 @@ export default function PosOrderTypeModal({
           tableMap.set(`table ${stripped}`, order);
         }
       }
+
+      // Joined tables of a combined order also resolve to this order (not "occupied, no active order").
+      registerOrderTableKeys(tableMap, order, { expand: true });
 
       // 1. Kitchen Orders (Live orders cooking/preparing/ready, or active dine-in table orders)
       const isCooking = status === 'KITCHEN' || status === 'IN_PROGRESS' || status === 'READY';
@@ -1507,6 +1224,58 @@ export default function PosOrderTypeModal({
     });
   }, [availableMoveTables, changeTableFloor, changeTableSearch]);
 
+  const refreshLiveOrderTables = async (orderId) => {
+    const res = await api.get(`/api/v1/orders/${orderId}`);
+    const full = normalizeOrder(res.data?.data);
+    setSelectedLiveOrder(prev => (prev && String(prev.id) === String(orderId))
+      ? { ...prev, tableLabel: full.tableLabel, linkedTables: full.linkedTables }
+      : prev);
+    fetchLiveOrders();
+    fetchActiveTables();
+    onRefreshTables?.();
+  };
+
+  const handleRemoveLiveOrderTable = async (tableId) => {
+    if (!selectedLiveOrder || !tableId) return;
+    setLinkedTableBusy(true);
+    try {
+      await api.delete(`/api/v1/orders/${selectedLiveOrder.id}/tables/${tableId}`);
+      await refreshLiveOrderTables(selectedLiveOrder.id);
+    } catch (err) {
+      notify('error', err.response?.data?.message || err.message);
+    } finally {
+      setLinkedTableBusy(false);
+    }
+  };
+
+  // Merge table: add one or more free tables to an existing order (order keeps its current table)
+  const handleJoinTables = async (order, tables) => {
+    if (!order || !tables || tables.length === 0) return;
+    setChangeTableBusy(true);
+    const added = [];
+    try {
+      for (const t of tables) {
+        await api.post(`/api/v1/orders/${order.id}/tables`, { tableId: t.id });
+        added.push(t.tableNumber);
+      }
+      notify('success', `Added ${added.map(n => `Table ${n}`).join(', ')} to this order`);
+      setChangeTableJoinSel([]);
+      setChangeTableOrder(null);
+      setChangeTableSearch('');
+      setChangeTableFloor('ALL');
+      fetchLiveOrders();
+      fetchActiveTables();
+      onRefreshTables?.();
+    } catch (err) {
+      if (added.length > 0) setChangeTableJoinSel(prev => prev.filter(t => !added.includes(t.tableNumber)));
+      notify('error', `Added ${added.length} of ${tables.length}. Failed: ` + (err.response?.data?.message || err.message));
+      fetchLiveOrders();
+      fetchActiveTables();
+    } finally {
+      setChangeTableBusy(false);
+    }
+  };
+
   // Handle table change / transfer execution
   const handleMoveTable = async (order, targetTable) => {
     if (!order || !targetTable) return;
@@ -1536,9 +1305,18 @@ export default function PosOrderTypeModal({
   // Table click handler:
   // - Available tables -> start new order
   // - Billed or Occupied tables -> open order details modal (from which user can click "Settle Payment")
-  const handleTableClick = async (table) => {
+  const handleTableClick = async (table, { ignoreCombine = false } = {}) => {
     const tableStatus = String(table.status || 'AVAILABLE').toUpperCase();
     let activeOrder = resolveActiveOrderForTable(table);
+
+    // Combine mode: only AVAILABLE tables without a live order can be picked.
+    if (combineMode && !ignoreCombine) {
+      if (tableStatus !== 'AVAILABLE' || activeOrder) return;
+      setCombineSelection(prev => (
+        prev.some(t => t.id === table.id) ? prev.filter(t => t.id !== table.id) : [...prev, table]
+      ));
+      return;
+    }
 
     // If table is billed or occupied, or has an active order
     if (tableStatus === 'BILLED' || tableStatus === 'OCCUPIED' || activeOrder) {
@@ -1589,6 +1367,64 @@ export default function PosOrderTypeModal({
     onSelect({ orderType: 'TABLE', table });
   };
 
+  const toggleCombineMode = () => {
+    setCombineMode(prev => !prev);
+    setCombineSelection([]);
+  };
+
+  const handleStartCombinedOrder = () => {
+    if (combineSelection.length === 0) return;
+    const [primary, ...additionalTables] = combineSelection;
+    setCombineMode(false);
+    setCombineSelection([]);
+    onSelect({ orderType: 'TABLE', table: primary, additionalTables });
+  };
+
+  const isCombineSelected = (table) => combineSelection.some(t => t.id === table.id);
+  const combinePosition = (table) => combineSelection.findIndex(t => t.id === table.id);
+
+  const renderCombineBar = () => {
+    if (offline) return null;
+
+    if (!combineMode) {
+      return (
+        <button type="button" className="tbs-combine-btn" onClick={toggleCombineMode} aria-pressed={false}>
+          <FaPlus size={9} />
+          Combine tables
+        </button>
+      );
+    }
+
+    const names = combineSelection.map(t => t.tableNumber);
+    const hasSelection = names.length > 0;
+    return (
+      <div className="tbs-combine">
+        <div className="tbs-combine-top">
+          <span className="tbs-combine-label">
+            {hasSelection ? `${names.length} selected` : 'Pick tables to combine'}
+          </span>
+          <span className="tbs-combine-actions">
+            {hasSelection && (
+              <button type="button" onClick={() => setCombineSelection([])}>Clear</button>
+            )}
+            <button type="button" onClick={toggleCombineMode}>Cancel</button>
+          </span>
+        </div>
+        {hasSelection && (
+          <div className="tbs-combine-chips">
+            {names.map((n, i) => (
+              <span key={`${n}-${i}`} className={`tbs-combine-chip${i === 0 ? ' is-primary' : ''}`}>{n}</span>
+            ))}
+            <span className="tbs-combine-hint">first = primary</span>
+          </div>
+        )}
+        <button type="button" className="tbs-combine-go" onClick={handleStartCombinedOrder} disabled={!hasSelection}>
+          {hasSelection ? `Start order · ${names.join(' + ')}` : 'Start order'}
+        </button>
+      </div>
+    );
+  };
+
   // Start a fresh new takeaway order
   const handleStartNewTakeaway = () => {
     onSelect({ orderType: 'TAKEAWAY', table: null });
@@ -1608,7 +1444,7 @@ export default function PosOrderTypeModal({
     } else if (activeType === 'TABLE') {
       const firstAvail = availableTables[0];
       if (firstAvail) {
-        handleTableClick(firstAvail);
+        handleTableClick(firstAvail, { ignoreCombine: true });
       } else {
         notify('info', 'No dining tables are currently available.');
       }
@@ -1948,8 +1784,9 @@ export default function PosOrderTypeModal({
         {/* Live Order Cubes (Same 60x60 cube boxes as kitchen/tables: Red=Occupied, Green=Billed) */}
         {ordersList.map(order => {
           const statusStyle = orderCubeStyle(order.orderStatus);
+          const cubeLabel = cubeTableLabel(order.tableLabel || order.tableNumber);
           const orderNum = order.tableNumber
-            ? `T${order.tableNumber}`
+            ? cubeLabel
             : (order.dailyBillNo || order.orderNo?.slice?.(-4) || String(order.id).slice(-4));
           const isHov = hoveredTable === order.id;
 
@@ -1974,10 +1811,14 @@ export default function PosOrderTypeModal({
               <span className="pos-table-num" style={{
                 ...S.cubeNum,
                 color: statusStyle.fg,
-                fontSize: String(orderNum).length > 3 ? 12 : 14,
+                fontSize: String(orderNum).length > 8 ? 9 : (String(orderNum).length > 5 ? 10 : (String(orderNum).length > 3 ? 12 : 14)),
+                maxWidth: 52,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
                 textShadow: '0 1px 2px rgba(0,0,0,0.3)'
               }}>
-                {order.tableNumber ? `T${order.tableNumber}` : `#${orderNum}`}
+                {order.tableNumber ? cubeLabel : `#${orderNum}`}
               </span>
               {order.customerName && (
                 <span style={{
@@ -2265,56 +2106,44 @@ export default function PosOrderTypeModal({
             {viewMode === 'board' ? (
               <div className="pos-board-split-wrap" style={S.boardTableSplitWrap}>
                 {/* LEFT SIDE: Available Tables Vertical Sidebar with Tiny White Boxes (Table Name Only) */}
-                <div className="pos-board-left-sidebar" style={S.boardLeftTablesSidebar}>
-                  <div className="pos-board-left-tables-header" style={S.boardLeftTablesHeader}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                      <span style={S.boardLeftTablesTitle}>
-                        <FaChair size={13} style={{ color: '#059669', marginRight: 6 }} />
-                        Tables
-                      </span>
-                      <span style={S.boardAvailableTablesBadge}>
-                        {availableTables.length} Free
-                      </span>
-                    </div>
+                <div className="tbs">
+                  {/* Colour header band */}
+                  <div className="tbs-head">
+                    <span className="tbs-title">
+                      <span className="tbs-title-icon"><FaChair size={12} /></span>
+                      Tables
+                    </span>
+                    <span className="tbs-free">
+                      <span className="tbs-free-dot" />
+                      {availableTables.length} Free
+                    </span>
+                  </div>
 
-                    {/* Quick Search Table Input */}
-                    <div className="pos-table-search-wrap-left" style={S.tableSearchWrapLeft}>
-                      <FaSearch size={11} style={{ color: '#94a3b8', marginLeft: 8 }} />
+                  <div className="tbs-tools">
+                    <label className="tbs-search">
+                      <FaSearch size={11} />
                       <input
                         type="text"
-                        placeholder="Search table #..."
+                        placeholder="Search table…"
                         value={tableSearch}
                         onChange={e => setTableSearch(e.target.value)}
-                        style={S.tableSearchInputLeft}
                       />
                       {tableSearch && (
-                        <button
-                          type="button"
-                          onClick={() => setTableSearch('')}
-                          style={S.clearSearchBtn}
-                        >
+                        <button type="button" className="tbs-search-clear" onClick={() => setTableSearch('')} aria-label="Clear search">
                           ✕
                         </button>
                       )}
-                    </div>
+                    </label>
 
-                    {/* Floor Filter (if multiple floors) */}
+                    {renderCombineBar()}
+
                     {floors.length > 1 && (
-                      <div style={S.floorRowCompact}>
-                        <button
-                          type="button"
-                          style={S.floorPillCompact(floorFilter === 'ALL')}
-                          onClick={() => setFloorFilter('ALL')}
-                        >
+                      <div className="tbs-floors">
+                        <button type="button" className={`tbs-floor${floorFilter === 'ALL' ? ' is-active' : ''}`} onClick={() => setFloorFilter('ALL')}>
                           All
                         </button>
                         {floors.map(f => (
-                          <button
-                            key={f}
-                            type="button"
-                            style={S.floorPillCompact(floorFilter === f)}
-                            onClick={() => setFloorFilter(f)}
-                          >
+                          <button key={f} type="button" className={`tbs-floor${floorFilter === f ? ' is-active' : ''}`} onClick={() => setFloorFilter(f)}>
                             {f}
                           </button>
                         ))}
@@ -2322,24 +2151,29 @@ export default function PosOrderTypeModal({
                     )}
                   </div>
 
-                  {/* Tiny White Boxes Grid (Table Name Only) */}
-                  <div className="pos-board-tiny-boxes-grid hide-board-scrollbar" style={S.boardTinyBoxesGrid}>
+                  {/* Table tiles */}
+                  <div className="tbs-grid">
                     {searchedAvailableTables.length > 0 ? (
-                      searchedAvailableTables.map(table => (
-                        <button
-                          key={table.id}
-                          type="button"
-                          className="tiny-table-box"
-                          style={S.tinyTableBox}
-                          onClick={() => handleTableClick(table)}
-                          title={`Table ${table.tableNumber}${table.seatingCapacity ? ` (${table.seatingCapacity} seats)` : ''} - Click to start order`}
-                        >
-                          {table.tableNumber}
-                        </button>
-                      ))
+                      searchedAvailableTables.map(table => {
+                        const selected = isCombineSelected(table);
+                        return (
+                          <button
+                            key={table.id}
+                            type="button"
+                            className={`tbs-tile${selected ? ' is-selected' : ''}`}
+                            aria-pressed={combineMode ? selected : undefined}
+                            onClick={() => handleTableClick(table)}
+                            title={`Table ${table.tableNumber}${table.seatingCapacity ? ` · ${table.seatingCapacity} seats` : ''} — click to start order`}
+                          >
+                            <span className="tbs-tile-num">{table.tableNumber}</span>
+                            {selected && <span className="tbs-tile-order">{combinePosition(table) + 1}</span>}
+                          </button>
+                        );
+                      })
                     ) : (
-                      <div style={S.noTablesLeftText}>
-                        {tableSearch ? `No table "${tableSearch}"` : 'All occupied'}
+                      <div className="tbs-empty">
+                        <FaChair size={18} />
+                        <span>{tableSearch ? `No table “${tableSearch}”` : 'All tables occupied'}</span>
                       </div>
                     )}
                   </div>
@@ -2374,6 +2208,7 @@ export default function PosOrderTypeModal({
                       </span>
                     ))}
                   </div>
+                  {renderCombineBar()}
                   {floors.length > 1 && (
                     <div style={S.floorRow}>
                       <button
@@ -2430,6 +2265,8 @@ export default function PosOrderTypeModal({
                       const isOccupiedOrBilled = status === 'BILLED' || status === 'OCCUPIED' || hasOrder;
                       const isAvail = status === 'AVAILABLE' && !hasOrder;
                       const isHov = hoveredTable === table.id;
+                      const combineSel = combineMode && isCombineSelected(table);
+                      const combineDisabled = combineMode && !isAvail;
 
                       return (
                         <button
@@ -2441,11 +2278,15 @@ export default function PosOrderTypeModal({
                             background: isHov
                               ? (isAvail ? '#fff7ed' : cube.bg)
                               : (isAvail ? '#ffffff' : cube.bg),
-                            border: `1.5px solid ${isHov ? '#f97316' : (cube.border || '#cbd5e1')}`,
+                            border: `1.5px solid ${(isHov || combineSel) ? '#f97316' : (cube.border || '#cbd5e1')}`,
                             boxShadow: isHov ? '0 8px 20px rgba(0,0,0,0.1)' : 'none',
                             transform: isHov ? 'scale(1.08)' : 'scale(1)',
-                            cursor: 'pointer'
+                            cursor: combineDisabled ? 'not-allowed' : 'pointer',
+                            ...(combineSel ? { background: '#ffedd5' } : {}),
+                            ...(combineDisabled ? { opacity: 0.45 } : {})
                           }}
+                          disabled={combineDisabled}
+                          aria-pressed={combineMode ? combineSel : undefined}
                           onClick={() => handleTableClick(table)}
                           onMouseEnter={() => setHoveredTable(table.id)}
                           onMouseLeave={() => setHoveredTable(null)}
@@ -2455,7 +2296,7 @@ export default function PosOrderTypeModal({
                             color: isAvail ? '#0f172a' : cube.fg || 'white',
                             textShadow: isAvail ? 'none' : '0 1px 2px rgba(0,0,0,0.25)'
                           }}>
-                            {table.tableNumber}
+                            {table.tableNumber}{combineSel ? ` #${combinePosition(table) + 1}` : ''}
                           </span>
                           {hasOrder && (
                             <span className="pos-table-live-dot" style={S.tableLiveDot} />
@@ -2616,7 +2457,7 @@ export default function PosOrderTypeModal({
                         title={!['COMPLETED', 'CANCELLED', 'VOID'].includes(String(selectedLiveOrder.orderStatus || '').toUpperCase()) ? 'Click to change table' : `Table ${selectedLiveOrder.tableNumber}`}
                       >
                         <FaChair size={14} style={{ color: '#ea580c', opacity: 0.9 }} />
-                        <span>Table {String(selectedLiveOrder.tableNumber).replace(/^t/i, '')}</span>
+                        <span>Table {String(selectedLiveOrder.tableLabel || selectedLiveOrder.tableNumber).replace(/^t(?=\d+$)/i, '')}</span>
                         {!['COMPLETED', 'CANCELLED', 'VOID'].includes(String(selectedLiveOrder.orderStatus || '').toUpperCase()) && (
                           <FaExchangeAlt size={10} style={{ opacity: 0.75, marginLeft: 2 }} />
                         )}
@@ -2648,6 +2489,28 @@ export default function PosOrderTypeModal({
                     );
                   })()}
                 </div>
+
+                {/* Joined tables: chips (Remove on non-primary) and Add table, open running orders only */}
+                {selectedLiveOrder.tableNumber && (() => {
+                  const linked = Array.isArray(selectedLiveOrder.linkedTables) ? selectedLiveOrder.linkedTables : [];
+                  const isOpenRunning = !selectedLiveOrder.offline
+                    && !['BILLED', 'COMPLETED', 'CANCELLED', 'VOID', 'PAID', 'MERGED'].includes(String(selectedLiveOrder.orderStatus || '').toUpperCase());
+                  if (linked.length <= 1 && !isOpenRunning) return null;
+                  return (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, margin: '4px 0' }}>
+                      {linked.length > 1 && linked.map(l => (
+                        <span key={l.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 8px', borderRadius: 999, background: l.primary ? '#fff7ed' : '#f1f5f9', border: `1px solid ${l.primary ? '#fdba74' : '#e2e8f0'}`, fontSize: 11, fontWeight: 700, color: '#334155' }}>
+                          {l.tableNumber}{l.primary ? ' (primary)' : ''}
+                          {!l.primary && isOpenRunning && (
+                            <button type="button" disabled={linkedTableBusy} onClick={() => handleRemoveLiveOrderTable(l.id)} title={`Remove ${l.tableNumber}`} aria-label={`Remove ${l.tableNumber}`} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', fontWeight: 800, padding: 0, fontFamily: 'inherit' }}>
+                              <FaTimes size={9} />
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })()}
 
                 {/* Subtitle: Clean metadata row with Order ID, Time, Customer */}
                 <div style={S.modalSubtitleRow}>
@@ -2749,10 +2612,10 @@ export default function PosOrderTypeModal({
                       style={{
                         ...S.actionBarBtn,
                         fontWeight: hasModalBilled ? 700 : 600,
-                        border: isModalBillBusy ? '1px solid #38bdf8' : (hasModalBilled ? '1px solid #86efac' : '1px solid #e2e8f0'),
-                        background: isModalBillBusy ? '#f0f9ff' : (hasModalBilled ? '#f0fdf4' : (isModalOrderBusy ? '#f8fafc' : '#ffffff')),
-                        color: isModalBillBusy ? '#0284c7' : (hasModalBilled ? '#15803d' : (isModalOrderBusy ? '#94a3b8' : '#475569')),
-                        boxShadow: isModalBillBusy ? '0 0 0 1px #38bdf8' : (hasModalBilled ? '0 1px 2px rgba(16,185,129,0.1)' : '0 1px 2px rgba(0,0,0,0.02)'),
+                        border: isModalBillBusy ? '1px solid #34d399' : (hasModalBilled ? '1px solid #86efac' : '1px solid #a7f3d0'),
+                        background: isModalBillBusy ? '#ecfdf5' : (hasModalBilled ? '#f0fdf4' : (isModalOrderBusy ? '#f8fafc' : '#f7fefb')),
+                        color: isModalBillBusy ? '#059669' : (hasModalBilled ? '#15803d' : (isModalOrderBusy ? '#94a3b8' : '#047857')),
+                        boxShadow: isModalBillBusy ? '0 0 0 1px #34d399' : (hasModalBilled ? '0 1px 2px rgba(16,185,129,0.1)' : 'none'),
                         cursor: isModalOrderBusy ? 'not-allowed' : 'pointer',
                         pointerEvents: isModalOrderBusy ? 'none' : 'auto',
                         opacity: isModalOrderBusy && !isModalBillBusy ? 0.55 : 1,
@@ -2764,11 +2627,11 @@ export default function PosOrderTypeModal({
                       title={isModalBillBusy ? "Processing Bill..." : (hasModalBilled ? "Bill already printed (Click to re-print)" : "Print Bill")}
                     >
                       {isModalBillBusy ? (
-                        <FaSpinner size={13} style={{ color: '#0284c7', animation: 'spin 0.8s linear infinite' }} />
+                        <FaSpinner size={13} style={{ color: '#059669', animation: 'spin 0.8s linear infinite' }} />
                       ) : hasModalBilled ? (
                         <FaCheck size={11} style={{ color: '#15803d' }} />
                       ) : (
-                        <FaPrint size={13} style={{ color: isModalOrderBusy ? '#94a3b8' : '#0284c7' }} />
+                        <FaPrint size={13} style={{ color: isModalOrderBusy ? '#94a3b8' : '#059669' }} />
                       )}
                       <span>{isModalBillBusy ? 'Bill...' : (hasModalBilled ? 'Billed' : 'Bill')}</span>
                     </button>
@@ -3103,6 +2966,7 @@ export default function PosOrderTypeModal({
         </div>
       )}
 
+
       {/* ── Change Table Modal (Transfer Live Order to New Table) ── */}
       {changeTableOrder && (
         <div
@@ -3155,7 +3019,7 @@ export default function PosOrderTypeModal({
                     Change Table
                   </h3>
                   <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
-                    Order #{changeTableOrder.dailyBillNo || changeTableOrder.orderNo || changeTableOrder.order_no || String(changeTableOrder.id).slice(0, 8)} · Currently at <strong style={{ color: '#ea580c' }}>Table {changeTableOrder.tableNumber}</strong>
+                    Order #{changeTableOrder.dailyBillNo || changeTableOrder.orderNo || changeTableOrder.order_no || String(changeTableOrder.id).slice(0, 8)} · Currently at <strong style={{ color: '#ea580c' }}>Table {changeTableOrder.tableLabel || changeTableOrder.tableNumber}</strong>
                   </div>
                 </div>
               </div>
@@ -3174,6 +3038,73 @@ export default function PosOrderTypeModal({
                 <FaTimes size={15} />
               </button>
             </div>
+
+            {/* Merge options (top): join a table, or merge another order */}
+            {isMergeCandidate(changeTableOrder) && (() => {
+              const pill = (active, enabled) => ({
+                flex: 1,
+                padding: '7px 10px',
+                borderRadius: 8,
+                fontSize: 12,
+                fontWeight: 700,
+                fontFamily: 'inherit',
+                whiteSpace: 'nowrap',
+                border: `1.5px solid ${active ? '#f97316' : '#fdba74'}`,
+                background: active ? 'linear-gradient(135deg,#f97316,#ea580c)' : '#ffffff',
+                color: active ? '#ffffff' : '#c2410c',
+                opacity: enabled ? 1 : 0.5,
+                cursor: enabled && !changeTableBusy ? 'pointer' : 'not-allowed',
+              });
+              return (
+                <div style={{ padding: '12px 20px', background: '#fff7ed', borderBottom: '1px solid #fed7aa' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <button
+                        type="button"
+                        disabled={changeTableBusy}
+                        aria-pressed={changeTableJoin}
+                        onClick={() => { setChangeTableJoin(prev => !prev); setChangeTableJoinSel([]); }}
+                        style={pill(changeTableJoin, true)}
+                      >
+                        Merge table
+                      </button>
+                      <div style={{ fontSize: 11, color: '#9a3412' }}>
+                        Add one or more free tables to this order. The order keeps its current table.
+                      </div>
+                    </div>
+                  </div>
+                  {changeTableJoin && (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 10 }}>
+                      <span style={{ fontSize: 12, color: '#9a3412', fontWeight: 600 }}>
+                        {changeTableJoinSel.length === 0
+                          ? 'Click tables below to select them.'
+                          : `${changeTableJoinSel.length} selected: ${changeTableJoinSel.map(t => t.tableNumber).join(', ')}`}
+                      </span>
+                      <span style={{ display: 'inline-flex', gap: 6 }}>
+                        {changeTableJoinSel.length > 0 && (
+                          <button type="button" disabled={changeTableBusy} onClick={() => setChangeTableJoinSel([])} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid #fdba74', background: '#ffffff', color: '#c2410c', fontSize: 11, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+                            Clear
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={changeTableBusy || changeTableJoinSel.length === 0}
+                          onClick={() => handleJoinTables(changeTableOrder, changeTableJoinSel)}
+                          style={{
+                            padding: '5px 12px', borderRadius: 8, border: 'none', fontSize: 12, fontWeight: 700, fontFamily: 'inherit', whiteSpace: 'nowrap',
+                            cursor: changeTableJoinSel.length > 0 && !changeTableBusy ? 'pointer' : 'not-allowed',
+                            background: changeTableJoinSel.length > 0 ? 'linear-gradient(135deg,#f97316,#ea580c)' : '#e2e8f0',
+                            color: changeTableJoinSel.length > 0 ? '#ffffff' : '#94a3b8',
+                          }}
+                        >
+                          {changeTableJoinSel.length > 0 ? `Add ${changeTableJoinSel.length} table${changeTableJoinSel.length > 1 ? 's' : ''}` : 'Add tables'}
+                        </button>
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Modal Search and Filters */}
             <div style={{ padding: '14px 20px 10px 20px', background: '#f8fafc', borderBottom: '1px solid #f1f5f9' }}>
@@ -3282,7 +3213,14 @@ export default function PosOrderTypeModal({
                       key={targetTable.id}
                       type="button"
                       disabled={changeTableBusy}
-                      onClick={() => handleMoveTable(changeTableOrder, targetTable)}
+                      onClick={() => {
+                        if (!changeTableJoin) { handleMoveTable(changeTableOrder, targetTable); return; }
+                        setChangeTableJoinSel(prev => (
+                          prev.some(t => t.id === targetTable.id)
+                            ? prev.filter(t => t.id !== targetTable.id)
+                            : [...prev, targetTable]
+                        ));
+                      }}
                       className="pos-move-table-cell"
                       style={{
                         display: 'flex',
@@ -3290,8 +3228,8 @@ export default function PosOrderTypeModal({
                         alignItems: 'center',
                         justifyContent: 'center',
                         padding: '12px 6px',
-                        background: '#ffffff',
-                        border: '1.5px solid #e2e8f0',
+                        background: changeTableJoin && changeTableJoinSel.some(t => t.id === targetTable.id) ? '#ffedd5' : '#ffffff',
+                        border: `1.5px solid ${changeTableJoin && changeTableJoinSel.some(t => t.id === targetTable.id) ? '#f97316' : '#e2e8f0'}`,
                         borderRadius: 12,
                         cursor: changeTableBusy ? 'not-allowed' : 'pointer',
                         transition: 'all 0.15s ease',
@@ -3419,6 +3357,602 @@ export default function PosOrderTypeModal({
         @keyframes spin {
           to { transform: rotate(360deg); }
         }
+        /* ─── Live order card (lob-*) — light & smooth ─── */
+        .lob-card {
+          --accent: #FF7A00;
+          --hd-from: #FF7A00;
+          --hd-to: #FFB066;
+          --accent-soft: #fff7ed;
+          --accent-ink: #c2410c;
+          --ease: cubic-bezier(0.22, 1, 0.36, 1);
+          --page-bg: #f8fafc;
+          --pad: 10px;
+          position: relative;
+          container-type: inline-size;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          height: 100%;
+          min-width: 0;
+          box-sizing: border-box;
+          padding: calc(var(--pad) + 3px) var(--pad) var(--pad);
+          background: #ffffff;
+          border: 1px solid #f1f5f9;
+          border-radius: 14px;
+          box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 8px 20px -14px rgba(15, 23, 42, 0.14);
+          overflow: hidden;
+          cursor: pointer;
+          transition: transform 0.35s var(--ease), box-shadow 0.35s var(--ease), border-color 0.35s var(--ease);
+        }
+        .lob-card.is-billed {
+          --accent: #34d399;
+          --accent-soft: #ecfdf5;
+          --accent-ink: #047857;
+          --hd-from: #10b981;
+          --hd-to: #6ee7b7;
+        }
+        .lob-card::before {
+          content: '';
+          position: absolute;
+          inset: 0 0 auto 0;
+          height: 3px;
+          background: linear-gradient(90deg, var(--hd-from), var(--hd-to));
+          opacity: 0.85;
+        }
+        .lob-card:hover {
+          transform: translateY(-2px);
+          border-color: color-mix(in srgb, var(--accent) 30%, #eef2f7);
+          box-shadow: 0 2px 4px rgba(15, 23, 42, 0.04), 0 12px 22px -14px color-mix(in srgb, var(--accent) 50%, transparent);
+        }
+
+        .lob-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 8px; }
+        .lob-head-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+        .lob-token {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          min-width: 28px;
+          height: 22px;
+          padding: 0 6px;
+          box-sizing: border-box;
+          border-radius: 8px 8px 8px 2px;
+          font-size: 13px;
+          font-weight: 700;
+          line-height: 1;
+          letter-spacing: -0.02em;
+          color: var(--accent-ink);
+          background: color-mix(in srgb, var(--accent) 12%, #ffffff);
+        }
+        .lob-status {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          height: 18px;
+          padding: 0 8px;
+          border-radius: 999px;
+          font-size: 10px;
+          font-weight: 600;
+          text-transform: capitalize;
+          white-space: nowrap;
+          color: var(--accent-ink);
+          background: color-mix(in srgb, var(--accent) 14%, #ffffff);
+        }
+        .lob-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          background: var(--accent);
+          animation: lobPulse 2.2s ease-in-out infinite;
+        }
+        @keyframes lobPulse {
+          0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); }
+          50% { box-shadow: 0 0 0 5px transparent; }
+        }
+        .lob-time {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          flex-shrink: 0;
+          font-size: 11px;
+          font-weight: 500;
+          color: #64748b;
+          font-variant-numeric: tabular-nums;
+        }
+        .lob-time svg { color: var(--accent); opacity: 0.8; }
+
+        .lob-tables {
+          display: flex;
+          align-items: flex-start;
+          gap: 7px;
+          padding: 4px 8px;
+          border-radius: 10px;
+          background: #ffffff;
+          border: 1px dashed color-mix(in srgb, var(--accent) 45%, #ffffff);
+          color: var(--accent-ink);
+          transition: background 0.3s var(--ease);
+        }
+        .lob-tables.can-change { cursor: pointer; }
+        .lob-tables.can-change:hover { background: color-mix(in srgb, var(--accent) 16%, #ffffff); }
+        .lob-tables-icon { flex-shrink: 0; margin-top: 4px; opacity: 0.7; }
+        .lob-tables-swap { flex-shrink: 0; margin-top: 5px; margin-left: auto; opacity: 0.5; transition: transform 0.4s var(--ease); }
+        .lob-tables.can-change:hover .lob-tables-swap { transform: rotate(180deg); opacity: 0.9; }
+        .lob-table-chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+        .lob-table-chip {
+          padding: 0 8px;
+          border-radius: 999px;
+          font-size: 12px;
+          font-weight: 700;
+          line-height: 1.6;
+          background: #ffffff;
+          color: var(--accent-ink);
+          box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+        }
+
+        .lob-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; font-weight: 500; color: #64748b; }
+        .lob-meta span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+        .lob-meta svg { color: #cbd5e1; flex-shrink: 0; }
+        .lob-meta-address { flex-basis: 100%; }
+        .lob-meta-address svg { color: #7dd3fc; }
+        .lob-meta-address em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+        .lob-items {
+          list-style: none;
+          margin: 0;
+          padding: 2px 0;
+          flex: 1 1 auto;
+          min-height: 40px;
+          max-height: 96px;
+          overflow-y: auto;
+          padding-right: 4px;
+          scrollbar-width: thin;
+          scrollbar-color: color-mix(in srgb, var(--accent) 55%, #ffffff) transparent;
+        }
+        .lob-items::-webkit-scrollbar { width: 5px; }
+        .lob-items::-webkit-scrollbar-track { background: transparent; border-radius: 999px; }
+        .lob-items::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--accent) 55%, #ffffff); border-radius: 999px; }
+        .lob-items::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+        .lob-item {
+          display: grid;
+          grid-template-columns: auto 1fr auto;
+          align-items: center;
+          gap: 10px;
+          padding: 3px 0;
+          font-size: 12px;
+          border-bottom: 1px solid #f4f6f9;
+        }
+        .lob-item:last-child { border-bottom: 0; }
+        .lob-item-qty {
+          min-width: 26px;
+          text-align: center;
+          padding: 1px 6px;
+          border-radius: 6px;
+          font-size: 11.5px;
+          font-weight: 700;
+          color: var(--accent-ink);
+          background: color-mix(in srgb, var(--accent) 12%, #ffffff);
+          font-variant-numeric: tabular-nums;
+        }
+        .lob-item-name {
+          min-width: 0;
+          font-weight: 500;
+          color: #334155;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .lob-item-price { font-weight: 600; color: #475569; font-variant-numeric: tabular-nums; }
+
+        .lob-note {
+          display: flex;
+          gap: 6px;
+          padding: 7px 11px;
+          border-radius: 12px;
+          background: #fffbeb;
+          font-size: 11px;
+          color: #a16207;
+        }
+        .lob-note strong { font-weight: 700; text-transform: uppercase; font-size: 9.5px; letter-spacing: 0.06em; padding-top: 1px; }
+
+        .lob-foot {
+          display: flex;
+          align-items: flex-end;
+          justify-content: space-between;
+          gap: 8px;
+          margin-top: auto;
+          position: relative;
+          margin-top: auto;
+          padding-top: 8px;
+          border-top: 2px dashed #e9edf3;
+        }
+        .lob-foot::before,
+        .lob-foot::after {
+          content: '';
+          position: absolute;
+          top: -9px;
+          width: 16px;
+          height: 16px;
+          box-sizing: border-box;
+          border-radius: 50%;
+          background: var(--page-bg);
+          border: 1px solid #f1f5f9;
+        }
+        .lob-foot::before { left: calc(-1 * var(--pad) - 9px); }
+        .lob-foot::after { right: calc(-1 * var(--pad) - 9px); }
+        .lob-count {
+          padding: 2px 9px;
+          border-radius: 999px;
+          font-size: 11px;
+          font-weight: 500;
+          color: #64748b;
+          background: rgba(148, 163, 184, 0.14);
+        }
+        .lob-total { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; gap: 2px; }
+        .lob-total-label { font-size: 9.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: #a8b3c4; }
+        .lob-total-amount {
+          font-size: 17px;
+          font-weight: 700;
+          letter-spacing: -0.03em;
+          color: #1e293b;
+          font-variant-numeric: tabular-nums;
+        }
+        .lob-card.is-billed .lob-total-amount { color: #059669; }
+
+        .lob-actions { display: flex; flex-direction: column; gap: 8px; }
+        .lob-tools { display: grid; gap: 6px; width: 100%; }
+        .lob-tools > * { min-width: 0; }
+        .lob-tool {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 2px;
+          height: 44px;
+          padding: 0 2px;
+          border-radius: 11px;
+          border: 1px solid #eef2f7;
+          background: #ffffff;
+          color: #64748b;
+          font-family: inherit;
+          font-size: 10.5px;
+          font-weight: 600;
+          cursor: pointer;
+          transition: background 0.3s var(--ease), color 0.3s var(--ease), transform 0.3s var(--ease), box-shadow 0.3s var(--ease);
+        }
+        .lob-tool svg { box-sizing: content-box; padding: 4px; border-radius: 50%; background: var(--tbg); color: var(--tfg); flex-shrink: 0; opacity: 1; transition: transform 0.3s var(--ease); }
+        .lob-tool:hover:not(:disabled) {
+          background: var(--tbg);
+          color: var(--tfg);
+          transform: translateY(-2px);
+          box-shadow: 0 8px 14px -8px var(--tfg);
+        }
+        .lob-tool:hover:not(:disabled) svg { transform: scale(1.12); opacity: 1; }
+        .lob-tool:active:not(:disabled) { transform: translateY(0) scale(0.97); }
+        .lob-tool.is-done { background: var(--tbg); color: var(--tfg); font-weight: 600; }
+        .lob-tool.is-busy { background: var(--tbg); color: var(--tfg); }
+        .lob-tool:disabled { cursor: not-allowed; }
+        .lob-tool:disabled:not(.is-busy) { opacity: 0.45; }
+        .lob-spin { animation: spin 0.8s linear infinite; }
+
+        .lob-settle {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          width: 100%;
+          order: -1;
+          height: 36px;
+          border: 0;
+          border-radius: 11px;
+          font-family: inherit;
+          font-size: 12.5px;
+          font-weight: 700;
+          letter-spacing: 0.01em;
+          color: #ffffff;
+          background: #FF7A00;
+          box-shadow: 0 8px 16px -10px rgba(255, 122, 0, 0.8);
+          cursor: pointer;
+          transition: transform 0.3s var(--ease), box-shadow 0.3s var(--ease), filter 0.3s var(--ease);
+        }
+        .lob-card.is-billed .lob-settle {
+          color: #ffffff;
+          background: #10b981;
+          box-shadow: 0 8px 16px -10px rgba(16, 185, 129, 0.8);
+        }
+        .lob-settle:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(0.98); }
+        .lob-settle:active:not(:disabled) { transform: translateY(0) scale(0.98); }
+        .lob-settle:disabled,
+        .lob-card.is-billed .lob-settle:disabled { opacity: 1; cursor: not-allowed; color: #94a3b8; background: rgba(148, 163, 184, 0.16); box-shadow: none; }
+
+        @media (max-width: 520px) {
+          .lob-card { --pad: 11px; gap: 7px; border-radius: 14px; }
+        }
+
+        /* Self-adapting card: reacts to its own width, not the screen */
+        @container (max-width: 250px) {
+          .lob-tool { font-size: 10px; }
+          .lob-foot { flex-wrap: wrap; }
+        }
+        @container (min-width: 340px) {
+          .lob-tool { flex-direction: row; gap: 5px; height: 34px; font-size: 11px; }
+          .lob-items { max-height: 120px; }
+        }
+
+        .lob-board-title { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; color: #1e293b; }
+        .lob-board-count { min-width: 24px; height: 22px; padding: 0 8px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; font-size: 12px; font-weight: 700; color: #c2410c; background: #fff7ed; }
+
+        /* Touch devices: bigger targets */
+        @media (pointer: coarse) {
+          .lob-tool { min-height: 44px; }
+          .lob-settle { height: 44px; }
+          .tbs-tile { height: 42px; }
+          .tbs-floor, .tbs-combine-btn { min-height: 34px; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .lob-card, .lob-card *, .tbs, .tbs * { transition: none !important; animation: none !important; }
+        }
+
+        /* ─── Tables sidebar (tbs-*) ─── */
+        .tbs {
+          --ease: cubic-bezier(0.22, 1, 0.36, 1);
+          width: 224px;
+          flex-shrink: 0;
+          display: flex;
+          flex-direction: column;
+          box-sizing: border-box;
+          position: sticky;
+          top: 0;
+          max-height: calc(100vh - 170px);
+          background: #ffffff;
+          border: 1px solid #fde4cc;
+          border-radius: 22px;
+          box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 14px 28px -18px rgba(249, 115, 22, 0.40);
+          overflow: hidden;
+        }
+        .tbs::before {
+          content: '';
+          height: 4px;
+          flex-shrink: 0;
+          background: linear-gradient(90deg, #f97316, #c2410c);
+        }
+        .tbs-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding: 12px 14px 4px;
+          color: #1e293b;
+        }
+        .tbs-title { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
+        .tbs-title-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 24px;
+          height: 24px;
+          border-radius: 8px;
+          color: #c2410c;
+          background: #fff7ed;
+        }
+        .tbs-free {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          height: 22px;
+          padding: 0 10px;
+          border-radius: 999px;
+          font-size: 11px;
+          font-weight: 600;
+          color: #c2410c;
+          background: #fff7ed;
+        }
+        .tbs-free-dot { width: 6px; height: 6px; border-radius: 50%; background: #f97316; animation: lobPulse 2.2s ease-in-out infinite; }
+
+        .tbs-tools { display: flex; flex-direction: column; gap: 10px; padding: 12px 12px 4px; }
+        .tbs-search {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          height: 36px;
+          padding: 0 12px;
+          border-radius: 999px;
+          background: rgba(148, 163, 184, 0.1);
+          border: 1px solid transparent;
+          color: #94a3b8;
+          cursor: text;
+          transition: background 0.3s var(--ease), border-color 0.3s var(--ease), box-shadow 0.3s var(--ease);
+        }
+        .tbs-search:focus-within {
+          background: #ffffff;
+          border-color: #fdba74;
+          box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.14);
+          color: #ea580c;
+        }
+        .tbs-search input {
+          flex: 1;
+          min-width: 0;
+          border: 0;
+          outline: 0;
+          background: transparent;
+          font-family: inherit;
+          font-size: 12.5px;
+          font-weight: 500;
+          color: #1e293b;
+        }
+        .tbs-search input::placeholder { color: #a8b3c4; }
+        .tbs-search-clear { border: 0; background: rgba(148, 163, 184, 0.25); color: #64748b; width: 18px; height: 18px; border-radius: 50%; font-size: 9px; cursor: pointer; line-height: 1; }
+        .tbs-search-clear:hover { background: rgba(148, 163, 184, 0.45); }
+
+        .tbs-combine-btn {
+          align-self: flex-start;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          height: 30px;
+          padding: 0 14px;
+          border: 0;
+          border-radius: 999px;
+          font-family: inherit;
+          font-size: 12px;
+          font-weight: 600;
+          color: #c2410c;
+          background: #ffffff;
+          box-shadow: inset 0 0 0 1.5px #fdba74;
+          cursor: pointer;
+          transition: background 0.3s var(--ease), transform 0.3s var(--ease), box-shadow 0.3s var(--ease);
+        }
+        .tbs-combine-btn:hover { background: #fff7ed; transform: translateY(-1px); box-shadow: 0 8px 14px -10px #ea580c; }
+        .tbs-combine-btn:active { transform: scale(0.97); }
+
+        .tbs-combine { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 16px; background: #fff7ed; border: 1px solid #fed7aa; }
+        .tbs-combine-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+        .tbs-combine-label { font-size: 12px; font-weight: 700; color: #9a3412; }
+        .tbs-combine-actions { display: inline-flex; gap: 4px; }
+        .tbs-combine-actions button {
+          border: 0;
+          padding: 3px 9px;
+          border-radius: 999px;
+          font-family: inherit;
+          font-size: 11px;
+          font-weight: 600;
+          color: #64748b;
+          background: rgba(148, 163, 184, 0.16);
+          cursor: pointer;
+          transition: background 0.2s ease;
+        }
+        .tbs-combine-actions button:hover { background: rgba(148, 163, 184, 0.3); }
+        .tbs-combine-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+        .tbs-combine-chip { padding: 1px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: #9a3412; background: #ffffff; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
+        .tbs-combine-chip.is-primary { color: #ffffff; background: #f97316; box-shadow: none; }
+        .tbs-combine-hint { font-size: 10px; color: #a8b3c4; margin-left: 2px; }
+        .tbs-combine-go {
+          height: 34px;
+          border: 0;
+          border-radius: 999px;
+          font-family: inherit;
+          font-size: 12px;
+          font-weight: 600;
+          color: #ffffff;
+          background: #f97316;
+          box-shadow: 0 8px 16px -10px rgba(249, 115, 22, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+          cursor: pointer;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          padding: 0 12px;
+          transition: transform 0.3s var(--ease), filter 0.3s var(--ease);
+        }
+        .tbs-combine-go:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.04); }
+        .tbs-combine-go:disabled { color: #a8b3c4; background: rgba(148, 163, 184, 0.16); box-shadow: none; cursor: not-allowed; }
+
+        .tbs-floors { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+        .tbs-floors::-webkit-scrollbar { display: none; }
+        .tbs-floor {
+          flex-shrink: 0;
+          border: 0;
+          padding: 4px 12px;
+          border-radius: 999px;
+          font-family: inherit;
+          font-size: 11px;
+          font-weight: 600;
+          white-space: nowrap;
+          color: #64748b;
+          background: rgba(148, 163, 184, 0.12);
+          cursor: pointer;
+          transition: background 0.25s var(--ease), color 0.25s var(--ease);
+        }
+        .tbs-floor:hover { background: rgba(249, 115, 22, 0.12); color: #c2410c; }
+        .tbs-floor.is-active { color: #ffffff; background: #f97316; }
+
+        .tbs-grid {
+          display: grid;
+          grid-template-columns: repeat(4, 1fr);
+          gap: 7px;
+          align-content: flex-start;
+          overflow-y: auto;
+          padding: 10px 12px 14px;
+          flex: 1;
+          min-height: 0;
+          scrollbar-width: thin;
+          scrollbar-color: #fdba74 transparent;
+        }
+        .tbs-grid::-webkit-scrollbar { width: 5px; }
+        .tbs-grid::-webkit-scrollbar-track { background: transparent; }
+        .tbs-grid::-webkit-scrollbar-thumb { background: #fdba74; border-radius: 999px; }
+        .tbs-grid::-webkit-scrollbar-thumb:hover { background: #f97316; }
+        .tbs-tile {
+          position: relative;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          height: 36px;
+          min-width: 0;
+          padding: 0 2px;
+          border: 0;
+          border-radius: 12px;
+          font-family: inherit;
+          font-size: 12.5px;
+          font-weight: 600;
+          color: #9a3412;
+          background: #ffffff;
+          box-shadow: inset 0 0 0 1.5px #fb923c;
+          cursor: pointer;
+          outline: none;
+          transition: background 0.3s var(--ease), color 0.3s var(--ease), transform 0.3s var(--ease), box-shadow 0.3s var(--ease);
+        }
+        .tbs-tile-num { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .tbs-tile:hover {
+          color: #c2410c;
+          background: #fff7ed;
+          transform: translateY(-1px);
+          box-shadow: inset 0 0 0 1.5px #ea580c, 0 6px 12px -8px #ea580c;
+        }
+        .tbs-tile:focus-visible { box-shadow: inset 0 0 0 1.5px #ea580c, 0 0 0 3px rgba(249, 115, 22, 0.35); }
+        .tbs-tile:active { transform: scale(0.95); }
+        .tbs-tile.is-selected {
+          color: #ffffff;
+          background: #f97316;
+          box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #f97316, 0 10px 16px -8px #c2410c;
+          transform: scale(1.04);
+        }
+        .tbs-tile-order {
+          position: absolute;
+          top: -5px;
+          right: -4px;
+          min-width: 16px;
+          height: 16px;
+          padding: 0 4px;
+          border-radius: 999px;
+          box-sizing: border-box;
+          font-size: 9.5px;
+          font-weight: 700;
+          line-height: 16px;
+          text-align: center;
+          color: #9a3412;
+          background: #ffffff;
+          box-shadow: 0 1px 4px rgba(15, 23, 42, 0.3);
+        }
+        .tbs-empty {
+          grid-column: 1 / -1;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 8px;
+          padding: 28px 8px;
+          font-size: 12px;
+          color: #a8b3c4;
+          text-align: center;
+        }
+
+        @media (max-width: 860px) {
+          .tbs { width: 100%; position: static; max-height: none; border-radius: 18px; margin-bottom: 8px; }
+          .tbs-head { padding: 10px 12px 2px; }
+          .tbs-tools { padding: 10px 10px 2px; gap: 8px; }
+          .tbs-grid { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); max-height: 140px; padding: 8px 10px 12px; }
+          .tbs-tools { flex-direction: row; flex-wrap: wrap; align-items: center; }
+          .tbs-search { flex: 1 1 180px; }
+        }
+
         .hide-board-scrollbar {
           -ms-overflow-style: none !important;
           scrollbar-width: none !important;
@@ -3856,7 +4390,7 @@ export default function PosOrderTypeModal({
           }
           /* Board Mode Cards & List Responsiveness */
           .board-card-grid {
-            grid-template-columns: 1fr !important;
+            grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)) !important;
             gap: 8px !important;
             width: 100% !important;
             padding-bottom: 20px !important;
@@ -4681,6 +5215,7 @@ const S = {
     display: 'flex',
     flexDirection: 'column',
     width: '100%',
+    background: '#f8fafc',
     gap: 8,
     boxSizing: 'border-box',
   },
@@ -5072,8 +5607,9 @@ const S = {
   },
   boardCardGrid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 305px))',
-    justifyContent: 'start',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))',
+    alignItems: 'stretch',
+    gridAutoRows: '1fr',
     gap: 14,
     width: '100%',
     boxSizing: 'border-box',
@@ -5606,19 +6142,20 @@ const S = {
   },
   modalDialog: {
     background: '#ffffff',
-    borderRadius: 20,
+    borderRadius: 22,
+    borderTop: '3px solid #FF7A00',
     width: '100%',
     maxWidth: 560,
     maxHeight: '90vh',
     display: 'flex',
     flexDirection: 'column',
     overflow: 'hidden',
-    boxShadow: '0 20px 45px -15px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.03)',
+    boxShadow: '0 30px 60px -20px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(15, 23, 42, 0.03)',
     animation: '_ots_in 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
   },
   modalHeader: {
-    padding: '16px 20px',
-    borderBottom: '1px solid #f1f5f9',
+    padding: '18px 22px 14px',
+    borderBottom: '1px solid #f4f6f9',
     display: 'flex',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
@@ -5631,13 +6168,13 @@ const S = {
     flexWrap: 'wrap',
   },
   tokenHeaderBadge: {
-    background: '#f8fafc',
-    color: '#475569',
-    fontSize: 12,
-    fontWeight: 600,
-    padding: '2px 8px',
+    background: '#fff7ed',
+    color: '#c2410c',
+    fontSize: 12.5,
+    fontWeight: 700,
+    padding: '3px 10px',
     borderRadius: 9999,
-    border: '1px solid #e2e8f0',
+    border: '1px solid #ffedd5',
     display: 'inline-flex',
     alignItems: 'center',
   },
@@ -5776,8 +6313,8 @@ const S = {
     width: 32,
     height: 32,
     borderRadius: '50%',
-    background: '#f8fafc',
-    border: '1px solid #f1f5f9',
+    background: '#f1f5f9',
+    border: 'none',
     color: '#64748b',
     display: 'flex',
     alignItems: 'center',
@@ -5787,7 +6324,7 @@ const S = {
     transition: 'all 0.15s ease',
   },
   modalBody: {
-    padding: '16px 20px',
+    padding: '18px 22px',
     overflowY: 'auto',
     display: 'flex',
     flexDirection: 'column',
@@ -5796,15 +6333,15 @@ const S = {
   },
   orderItemsBox: {
     border: '1px solid #f1f5f9',
-    borderRadius: 14,
+    borderRadius: 16,
     overflow: 'hidden',
     background: '#ffffff',
   },
   orderItemsHeader: {
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 2fr) 42px 75px 80px',
-    padding: '9px 16px',
-    background: '#fafbfc',
+    padding: '10px 16px',
+    background: '#f8fafc',
     borderBottom: '1px solid #f1f5f9',
     fontSize: 11,
     fontWeight: 600,
@@ -5837,10 +6374,10 @@ const S = {
     fontStyle: 'italic',
   },
   itemQtyBadge: {
-    background: '#f8fafc',
-    border: '1px solid #f1f5f9',
-    color: '#475569',
-    fontWeight: 600,
+    background: '#fff7ed',
+    border: '1px solid #ffedd5',
+    color: '#c2410c',
+    fontWeight: 700,
     fontSize: 12,
     padding: '2px 7px',
     borderRadius: 6,
@@ -5862,9 +6399,9 @@ const S = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: '13px 16px',
-    background: '#ffffff',
-    borderTop: '1px solid #f1f5f9',
+    padding: '14px 16px',
+    background: '#fffaf5',
+    borderTop: '1px dashed #fed7aa',
   },
   orderTotalLabel: {
     fontSize: 13.5,
@@ -5877,14 +6414,14 @@ const S = {
     fontWeight: 500,
   },
   orderGrandTotalVal: {
-    fontSize: 19,
+    fontSize: 22,
     fontWeight: 700,
     color: '#ea580c',
     letterSpacing: '-0.01em',
   },
   modalFooter: {
-    padding: '14px 20px',
-    borderTop: '1px solid #f1f5f9',
+    padding: '16px 22px 18px',
+    borderTop: '1px solid #f4f6f9',
     background: '#ffffff',
     display: 'flex',
     flexDirection: 'column',
@@ -5901,8 +6438,8 @@ const S = {
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    padding: '8px 6px',
-    borderRadius: 10,
+    padding: '10px 6px',
+    borderRadius: 12,
     border: '1px solid #e2e8f0',
     background: '#ffffff',
     color: '#475569',
@@ -5918,8 +6455,8 @@ const S = {
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    padding: '8px 6px',
-    borderRadius: 10,
+    padding: '10px 6px',
+    borderRadius: 12,
     border: '1px solid #fecdd3',
     background: '#fff5f5',
     color: '#e11d48',
@@ -5940,15 +6477,15 @@ const S = {
     justifyContent: 'center',
     gap: 8,
     width: '100%',
-    padding: '10px 20px',
-    borderRadius: 12,
+    padding: '13px 20px',
+    borderRadius: 14,
     border: 'none',
-    background: 'linear-gradient(135deg, #fb923c 0%, #ea580c 100%)',
+    background: '#FF7A00',
     color: '#ffffff',
-    fontSize: 14,
-    fontWeight: 600,
+    fontSize: 14.5,
+    fontWeight: 700,
     cursor: 'pointer',
-    boxShadow: '0 3px 10px rgba(249, 115, 22, 0.22)',
+    boxShadow: '0 10px 18px -12px rgba(255, 122, 0, 0.9)',
     letterSpacing: '0.01em',
     transition: 'all 0.15s ease',
   },

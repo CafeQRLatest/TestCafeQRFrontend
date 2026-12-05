@@ -1185,7 +1185,7 @@ namespace CafeQR.PrintService
         private static string GetOrderTypeLabel(JObject order)
         {
             if (order == null) return "";
-            var tableNumber = PickValue(order, new[] { "table_number", "tableNumber" });
+            var tableNumber = PickValue(order, new[] { "table_label", "tableLabel", "table_number", "tableNumber" });
             if (!string.IsNullOrEmpty(tableNumber))
                 return "Dine in (Table " + tableNumber + ")";
             var type = PickValue(order, new[] { "order_type", "orderType", "fulfillment_type", "fulfillmentType" }).ToLowerInvariant();
@@ -1206,7 +1206,7 @@ namespace CafeQR.PrintService
 
         private static string GetTableHighlightLabel(JObject order)
         {
-            var tableNumber = PickValue(order, new[] { "table_number", "tableNumber" }).Trim();
+            var tableNumber = PickValue(order, new[] { "table_label", "tableLabel", "table_number", "tableNumber" }).Trim();
             if (!string.IsNullOrEmpty(tableNumber)) return "TABLE: " + tableNumber;
             return GetOrderTypeLabel(order).ToUpperInvariant();
         }

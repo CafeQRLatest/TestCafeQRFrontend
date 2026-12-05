@@ -157,6 +157,15 @@ export function buildProcessedLines({ cart, totals, config }) {
   });
 }
 
+/**
+ * Extra tables joined to a dine-in order at start. The primary table stays in tableId;
+ * only sent when more than one table was picked.
+ */
+function additionalTableIdsOf(initialTable) {
+  if (!initialTable || initialTable.tableNumber === 'COUNTER') return [];
+  return (initialTable.additionalTables || []).map(t => t && t.id).filter(Boolean);
+}
+
 export function buildOrderPayload({
   orgId,
   config,
@@ -202,6 +211,7 @@ export function buildOrderPayload({
       : (initialTable?.orderType === 'DELIVERY' ? 'DELIVERY' : 'TAKEAWAY'),
     tableNumber: (initialTable && initialTable.tableNumber !== 'COUNTER') ? initialTable.tableNumber : null,
     tableId: (initialTable && initialTable.tableNumber !== 'COUNTER') ? initialTable.id : null,
+    ...(additionalTableIdsOf(initialTable).length > 0 ? { additionalTableIds: additionalTableIdsOf(initialTable) } : {}),
     
     orderStatus: effectiveOrderMode === 'kitchen'
       ? 'KITCHEN'

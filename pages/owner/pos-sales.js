@@ -196,7 +196,12 @@ export default function PosSalesPage() {
 
   const isSendToKitchenOn = isKitchenModuleEnabled(config);
   const isTableManagementOn = Boolean(config?.tableManagementEnabled ?? config?.tableEnabled);
-  const needsOrderTypeModal = true; // Always return to Board view in New Sales
+  // The order-type panel is only useful when at least one of table management,
+  // send-to-kitchen or delivery is on. With all three off there is nothing to
+  // choose or track, so go straight to the POS billing screen.
+  const isDeliveryOn = Boolean(config?.onlineDeliveryEnabled ?? config?.pm_online_delivery ?? false);
+  const isTableFeatureOn = Boolean(config?.tableManagementEnabled ?? config?.tableEnabled ?? true);
+  const needsOrderTypeModal = !config || isTableFeatureOn || isSendToKitchenOn || isDeliveryOn;
 
   // Fetch active credit customers if credit is enabled
   useEffect(() => {
@@ -214,10 +219,18 @@ export default function PosSalesPage() {
 
   // Ensure that if no table is selected, we always stay on Board view
   useEffect(() => {
-    if (activeView === 'billing' && !selectedTable) {
+    if (activeView === 'billing' && !selectedTable && needsOrderTypeModal) {
       setActiveView('order_type');
     }
-  }, [activeView, selectedTable]);
+  }, [activeView, selectedTable, needsOrderTypeModal]);
+
+  // No order-type panel needed: open the counter billing screen directly.
+  useEffect(() => {
+    if (needsOrderTypeModal || selectedTable) return;
+    if (activeView !== 'order_type' && activeView !== 'billing') return;
+    setSelectedTable({ tableNumber: 'COUNTER', id: null, orderType: 'TAKEAWAY' });
+    setActiveView('billing');
+  }, [needsOrderTypeModal, selectedTable, activeView]);
 
   // Browser back-button handling
   useEffect(() => {
@@ -238,7 +251,7 @@ export default function PosSalesPage() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [activeView, needsOrderTypeModal, isTableManagementOn, fetchActiveTables]);
 
-  const handleOrderTypeSelected = useCallback(({ orderType, table }) => {
+  const handleOrderTypeSelected = useCallback(({ orderType, table, additionalTables }) => {
     if (orderType === 'TABLE' && table) {
       const status = String(table.status || 'AVAILABLE').toUpperCase();
       if (status !== 'AVAILABLE') {
@@ -247,6 +260,7 @@ export default function PosSalesPage() {
       setSelectedTable({
         ...table,
         orderType: 'TABLE',
+        ...(additionalTables?.length ? { additionalTables } : {}),
       });
     } else if (orderType === 'DELIVERY') {
       setSelectedTable({
@@ -469,7 +483,7 @@ export default function PosSalesPage() {
       </Head>
 
       {/* Order Type & Table Selection Screen */}
-      {activeView === 'order_type' && (
+      {activeView === 'order_type' && needsOrderTypeModal && (
         <PosOrderTypeModal
           tables={tables}
           config={config}

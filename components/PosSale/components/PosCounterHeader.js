@@ -6,6 +6,7 @@ import PosDateTimePicker from './PosDateTimePicker';
 import { useAuth } from '../../../context/AuthContext';
 import { getKitchenTerms, getTakeawayLabel } from '../../../utils/businessTerms';
 import CashDrawerButton from '../../CashDrawerButton';
+import { selectedTablesLabel } from '../../../utils/tableLabel';
 
 const HeaderContainer = styled.header`
   padding: 8px 20px;
@@ -348,7 +349,7 @@ export default function PosCounterHeader({
   const tableNameText = initialTable
     ? (initialTable.tableNumber === 'COUNTER'
       ? (isDelivery ? 'Delivery Order' : (isDineIn ? 'Dine In' : (takeawayLabel === 'Order' ? 'Order' : 'Takeaway Order')))
-      : `Table ${initialTable.tableNumber}`)
+      : `Table ${selectedTablesLabel(initialTable)}`)
     : 'Sale Order (V2)';
 
   return (

@@ -1415,12 +1415,13 @@ export default function SalesReportView({
         .rpt-sales-chart-header { margin-bottom: 24px; }
         .rpt-sales-chart-header h4 { margin: 0; font-size: 15px; font-weight: 800; color: #0f172a; }
         .rpt-sales-chart-sub { font-size: 11px; color: #94a3b8; font-weight: 600; display: block; margin-top: 4px; }
-        .rpt-sales-chart-container { position: relative; padding-left: 70px; padding-top: 20px; margin-top: 10px; min-height: 280px; }
-        .rpt-sales-chart-grid-lines { position: absolute; inset: 20px 0 50px 70px; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
+        .rpt-sales-chart-container { position: relative; padding-left: 70px; padding-top: 0; margin-top: 10px; min-height: 310px; }
+        /* Grid lines span exactly the 180px bar area (chart top padding 56px leaves room for the tooltip above the tallest bar) */
+        .rpt-sales-chart-grid-lines { position: absolute; top: 56px; left: 70px; right: 0; height: 180px; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
         .grid-line { width: 100%; border-bottom: 1px dashed #e2e8f0; position: relative; }
         .grid-line.zero { border-bottom: 1.5px solid #cbd5e1; }
         .grid-line-label { position: absolute; left: -70px; bottom: -7px; width: 60px; text-align: right; font-size: 9px; font-weight: 700; color: #94a3b8; font-family: 'JetBrains Mono', monospace; }
-        .rpt-sales-hourly-chart { display: flex; gap: 16px; justify-content: flex-start; align-items: flex-end; min-height: 220px; overflow-x: auto; position: relative; z-index: 2; padding: 20px 20px 10px; -webkit-overflow-scrolling: touch; }
+        .rpt-sales-hourly-chart { display: flex; gap: 16px; justify-content: flex-start; align-items: flex-end; min-height: 220px; overflow-x: auto; position: relative; z-index: 2; padding: 56px 20px 10px; -webkit-overflow-scrolling: touch; }
         .rpt-sales-hour-col { display: flex; flex-direction: column; align-items: center; width: 55px; flex-shrink: 0; }
         .rpt-sales-hour-bar-area { width: 100%; height: 180px; display: flex; align-items: flex-end; justify-content: center; position: relative; }
         .rpt-sales-hour-bar { width: 24px; background: linear-gradient(180deg, #f97316, #fdba74); border-radius: 6px 6px 0 0; position: relative; cursor: pointer; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); min-height: 4px; box-shadow: 0 4px 10px rgba(249, 115, 22, 0.15); }

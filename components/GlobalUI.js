@@ -6,6 +6,24 @@ import {
   FaExclamationTriangle, FaInfoCircle 
 } from 'react-icons/fa';
 
+// Split a confirm message into bullet items ("• ...") and plain text lines.
+function parseModalMessage(message) {
+  const items = [];
+  const text = [];
+  String(message || '').split(/\r?\n/).forEach(raw => {
+    const line = raw.trim();
+    if (!line) return;
+    if (line.startsWith('•')) {
+      const body = line.replace(/^•\s*/, '');
+      const m = body.match(/^'([^']+)'\s*-\s*(.+)$/);
+      items.push(m ? { name: m[1], detail: m[2] } : { name: '', detail: body });
+    } else {
+      text.push(line);
+    }
+  });
+  return { items, text };
+}
+
 export default function GlobalUI() {
   const { notifications, modal, closeModal } = useNotification();
 
@@ -25,9 +43,13 @@ export default function GlobalUI() {
         ))}
       </div>
 
-      {modal && (
+      {modal && (() => {
+        const { items, text } = parseModalMessage(modal.message);
+        const hasList = items.length > 0;
+        const cleanTitle = String(modal.title || '').replace(/^[^A-Za-z0-9]+/, '');
+        return (
         <div className="modal-overlay" onClick={() => modal.onCancel()}>
-          <div className="modal-box" onClick={e => e.stopPropagation()}>
+          <div className={`modal-box${hasList ? ' has-list' : ''} tone-${modal.type || 'warning'}`} onClick={e => e.stopPropagation()}>
             <div className="modal-body">
               <div className="modal-icon-small">
                 {modal.type === 'error' ? <FaExclamationCircle className="error" /> : 
@@ -35,8 +57,26 @@ export default function GlobalUI() {
                  modal.type === 'success' ? <FaCheckCircle className="success" /> :
                  <FaExclamationTriangle className="warning" />}
               </div>
-              <h3>{modal.title}</h3>
-              <p>{modal.message}</p>
+              <h3>{hasList ? cleanTitle : modal.title}</h3>
+              {hasList ? (
+                <>
+                  <div className="modal-count">{items.length} {items.length === 1 ? 'issue' : 'issues'} found</div>
+                  <ul className="modal-list">
+                    {items.map((it, i) => (
+                      <li key={i} className="modal-list-item">
+                        <span className="modal-list-dot" />
+                        <span className="modal-list-text">
+                          {it.name && <strong>{it.name}</strong>}
+                          <em>{it.detail}</em>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {text.length > 0 && <p className="modal-ask">{text.join(' ')}</p>}
+                </>
+              ) : (
+                <p>{modal.message}</p>
+              )}
             </div>
             <div className="modal-footer">
               {modal.showCancel !== false && (
@@ -49,7 +89,8 @@ export default function GlobalUI() {
             <button className="modal-close-x" onClick={() => modal.onCancel()}><FaTimes /></button>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       <style jsx global>{`
         .global-toast-container {
@@ -140,6 +181,29 @@ export default function GlobalUI() {
         }
 
         .modal-icon-small { font-size: 32px; margin-bottom: 16px; opacity: 0.8; }
+        .modal-box.has-list { max-width: 420px; display: flex; flex-direction: column; }
+        .modal-box.has-list .modal-body { padding: 26px 22px 18px; overflow-y: auto; min-height: 0; }
+        .modal-box.has-list .modal-icon-small {
+          width: 52px; height: 52px; margin: 0 auto 12px; border-radius: 50%;
+          display: flex; align-items: center; justify-content: center;
+          font-size: 22px; opacity: 1; background: #fff7ed;
+          box-shadow: 0 0 0 6px #fffaf5;
+        }
+        .modal-box.has-list.tone-error .modal-icon-small { background: #fef2f2; box-shadow: 0 0 0 6px #fffafa; }
+        .modal-count {
+          display: inline-block; margin: 2px 0 12px; padding: 3px 11px; border-radius: 999px;
+          font-size: 11px; font-weight: 700; letter-spacing: 0.02em; color: #c2410c; background: #fff7ed;
+        }
+        .modal-list { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; text-align: left; scrollbar-width: thin; }
+        .modal-list-item {
+          display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px;
+          border-radius: 12px; background: #fffaf5; border: 1px solid #ffedd5;
+        }
+        .modal-list-dot { flex-shrink: 0; width: 7px; height: 7px; margin-top: 6px; border-radius: 50%; background: #f97316; }
+        .modal-list-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
+        .modal-list-text strong { font-size: 13px; font-weight: 700; color: #1e293b; }
+        .modal-list-text em { font-style: normal; font-size: 12px; font-weight: 500; line-height: 1.4; color: #64748b; }
+        .modal-body p.modal-ask { font-size: 13px; font-weight: 600; color: #475569; }
         .modal-icon-small .warning { color: #f97316; }
         .modal-icon-small .error { color: #ef4444; }
         .modal-icon-small .info { color: #f97316; }

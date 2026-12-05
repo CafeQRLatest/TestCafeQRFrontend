@@ -14,6 +14,8 @@ export function normalizeOrder(order) {
   const grossAmount = order.grossAmount !== undefined ? order.grossAmount : (order.gross_amount !== undefined ? order.gross_amount : 0);
   const orderDate = order.orderDate || order.order_date || order.createdAt || order.created_at;
   const tableNumber = order.tableNumber || order.table_number || null;
+  const tableLabel = order.tableLabel || order.table_label || tableNumber || null;
+  const linkedTables = Array.isArray(order.linkedTables) ? order.linkedTables : (Array.isArray(order.linked_tables) ? order.linked_tables : []);
   const customerName = order.customerName || order.customer_name || null;
   const customerPhone = order.customerPhone || order.customer_phone || null;
   const fulfillmentType = order.fulfillmentType || order.fulfillment_type || 'TAKEAWAY';
@@ -50,6 +52,8 @@ export function normalizeOrder(order) {
     grossAmount,
     orderDate,
     tableNumber,
+    tableLabel,
+    linkedTables,
     customerName,
     customerPhone,
     fulfillmentType,

@@ -20,6 +20,7 @@ import NiceSelect from '../../components/NiceSelect';
 import TablePopover from '../../components/TablePopover';
 import { toDisplayItems } from '../../utils/printUtils';
 import { isKnownOffline } from '../../utils/networkState';
+import { registerOrderTableKeys } from '../../utils/tableOrderIndex';
 import { publishAccountingDataChanged } from '../../utils/accountingRealtime';
 import { getQueuedOfflineOrders, getRecentPrintJobs } from '../../utils/offlineStore';
 import {
@@ -367,7 +368,7 @@ function isCreditIntendedOrder(order, creditEnabled) {
 }
 
 function fulfillmentLabel(order) {
-  if (order?.tableNumber || order?.table_number) return `Dine in (Table ${order.tableNumber || order.table_number})`;
+  if (order?.tableNumber || order?.table_number) return `Dine in (Table ${order.tableLabel || order.tableNumber || order.table_number})`;
   const fulfillment = String(order?.fulfillmentType || order?.fulfillment_type || '').toUpperCase();
   if (fulfillment === 'DELIVERY') return 'Delivery';
   if (fulfillment === 'TAKEAWAY') return 'Takeaway';
@@ -1145,8 +1146,8 @@ function SalesContent() {
   const activeOrderByTable = useMemo(() => {
     const map = new Map();
     mergeOrdersWithQueued(floorOrders, queuedOrders).filter(isOpenOrder).forEach(order => {
-      const key = String(order.tableId || order.table_id || order.tableNumber || order.table_number || '');
-      if (key && !map.has(key)) map.set(key, order);
+      // Primary table plus every joined table of a combined order (so T5 of "T4 + T5" is occupied).
+      registerOrderTableKeys(map, order);
     });
     return map;
   }, [floorOrders, queuedOrders]);
@@ -1161,6 +1162,18 @@ function SalesContent() {
     () => resolveTableOrderState(popoverTable, popoverOrder),
     [popoverOrder, popoverTable]
   );
+
+  // Full order for the open table popover: list endpoints may omit linkedTables/tableLabel.
+  const [popoverFullOrder, setPopoverFullOrder] = useState(null);
+  useEffect(() => {
+    setPopoverFullOrder(null);
+    if (!popoverOrder?.id || popoverOrder?.offline) return undefined;
+    let cancelled = false;
+    api.get(`/api/v1/orders/${popoverOrder.id}`)
+      .then(({ data }) => { if (!cancelled) setPopoverFullOrder(normalizeOrder(data.data)); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [popoverOrder?.id, popoverOrder?.offline]);
 
   const availableMoveTables = useMemo(() => (
     tables.filter((table) => {
@@ -1380,7 +1393,7 @@ function SalesContent() {
     setActiveView('order_type');
   };
 
-  const handleOrderTypeSelected = useCallback(({ orderType, table }) => {
+  const handleOrderTypeSelected = useCallback(({ orderType, table, additionalTables }) => {
     if (!orgId) {
       showToast('Select a branch before using Sales POS.', 'error');
       setPendingOrderType(null);
@@ -1394,7 +1407,7 @@ function SalesContent() {
         showToast(`Table ${table.tableNumber || ''} is not available for a new order.`, 'error');
         return;
       }
-      setSelectedTable(table);
+      setSelectedTable(additionalTables?.length ? { ...table, additionalTables } : table);
     } else {
       // Non-table order: use a virtual counter table
       setSelectedTable({ tableNumber: 'COUNTER', id: null, orderType });
@@ -1915,6 +1928,50 @@ function SalesContent() {
     }
   };
 
+  const refreshPopoverOrderTables = async (orderId) => {
+    const { data } = await api.get(`/api/v1/orders/${orderId}`);
+    const full = normalizeOrder(data.data);
+    setPopoverFullOrder(full);
+    setFloorOrders((current) => current.map((item) =>
+      item.id === orderId ? { ...item, tableLabel: full.tableLabel, linkedTables: full.linkedTables } : item
+    ));
+    refreshSalesState();
+  };
+
+  // Server BusinessException messages are shown verbatim.
+  const handleAddTableToOrder = async (tableId) => {
+    if (!popoverOrder || popoverOrder?.offline) {
+      showToast('This order must sync before adding tables.', 'error');
+      return false;
+    }
+    setActionBusy('add-table');
+    try {
+      await api.post(`/api/v1/orders/${popoverOrder.id}/tables`, { tableId });
+      await refreshPopoverOrderTables(popoverOrder.id);
+      return true;
+    } catch (e) {
+      console.error('Failed to add table', e);
+      showToast(e.response?.data?.message || 'Failed to add table', 'error');
+      return false;
+    } finally {
+      setActionBusy('');
+    }
+  };
+
+  const handleRemoveTableFromOrder = async (tableId) => {
+    if (!popoverOrder || popoverOrder?.offline) return;
+    setActionBusy('remove-table');
+    try {
+      await api.delete(`/api/v1/orders/${popoverOrder.id}/tables/${tableId}`);
+      await refreshPopoverOrderTables(popoverOrder.id);
+    } catch (e) {
+      console.error('Failed to remove table', e);
+      showToast(e.response?.data?.message || 'Failed to remove table', 'error');
+    } finally {
+      setActionBusy('');
+    }
+  };
+
   const handleEditOrder = (order) => {
     if (!order || order?.offline) {
       showToast('This order must sync before editing.', 'error');
@@ -2208,7 +2265,8 @@ function SalesContent() {
         {popoverTable && (
           <TablePopover
             table={popoverTable}
-            order={popoverOrder}
+            order={popoverFullOrder && popoverFullOrder.id === popoverOrder?.id ? { ...popoverOrder, tableLabel: popoverFullOrder.tableLabel, linkedTables: popoverFullOrder.linkedTables } : popoverOrder}
+            linkedTables={(popoverFullOrder && popoverFullOrder.id === popoverOrder?.id ? popoverFullOrder.linkedTables : popoverOrder?.linkedTables) || []}
             availableTables={availableMoveTables}
             canStartOrder={popoverTableState.canStartOrder}
             blockedMessage={popoverTableState.blockedMessage}
@@ -2224,6 +2282,8 @@ function SalesContent() {
             canPrintOrder={canPrintOrder}
             onPay={handleSettleOrder}
             onMove={handleMoveOrder}
+            onAddTable={handleAddTableToOrder}
+            onRemoveTable={handleRemoveTableFromOrder}
             onEditTable={handleEditTableSettings}
           />
         )}
@@ -2540,7 +2600,7 @@ function OrderHistory({
                     {isTableConfigOn && (
                       <td>
                         <span style={{ fontWeight: 600, color: '#64748b' }}>
-                          {order.tableNumber || order.table_number || '—'}
+                          {order.tableLabel || order.tableNumber || order.table_number || '—'}
                         </span>
                       </td>
                     )}

@@ -33,6 +33,7 @@ export type KotOrder = {
   id?: string;
   order_no?: string;
   table_number?: string;
+  table_label?: string;
   table_id?: string;
   created_at?: string;
   order_date?: string;
