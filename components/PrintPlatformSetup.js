@@ -628,8 +628,7 @@ const cloudRevisionOf = (configuration) => Number(
   configuration?._meta?.terminalRevision || 0
 );
 
-export default function PrintPlatformSetup({ restaurantId, config: legacyConfig, onConfigChange }) {
-  const [tab, setTab] = useState('service');
+export default function PrintPlatformSetup({ restaurantId, config: legacyConfig, onConfigChange }) {  const [tab, setTab] = useState('service');
   const [printConfig, setPrintConfig] = useState(DEFAULT_CONFIG);
   const [, setLocalConfiguration] = useState(null);
   const [cloudConfiguration, setCloudConfiguration] = useState(null);

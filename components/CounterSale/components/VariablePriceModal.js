@@ -111,6 +111,22 @@ const PriceInput = styled.input`
   -moz-appearance: textfield;
 `;
 
+const NameInput = styled.input`
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+  border: 2px solid #e2e8f0;
+  border-radius: 10px;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.2s;
+  &:focus {
+    border-color: ${props => props.$themeColor || '#16a34a'};
+  }
+`;
+
 const QtyRow = styled.div`
   display: flex;
   align-items: center;
@@ -190,6 +206,8 @@ export default function VariablePriceModal({
   const basePrice = Number(product?.price || 0);
   const [price, setPrice] = useState(basePrice > 0 ? String(basePrice) : '');
   const [qty, setQty] = useState(String(product?.qty || 1));
+  // Optional per-order name printed on KOT / bill / PDF instead of the product name. Never saved to the product.
+  const [lineName, setLineName] = useState('');
   const inputRef = useRef(null);
   const precision = uomPrecisionOf(product);
 
@@ -210,7 +228,7 @@ export default function VariablePriceModal({
 
   const handleConfirm = () => {
     if (!isValid) return;
-    onConfirm(product, parsedPrice, parsedQty);
+    onConfirm(product, parsedPrice, parsedQty, lineName.trim() || null);
   };
 
   const handleKeyDown = (e) => {
@@ -250,6 +268,18 @@ export default function VariablePriceModal({
               onChange={e => setPrice(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="0.00"
+              $themeColor={themeColor}
+            />
+          </InputGroup>
+          <InputGroup>
+            <Label>Name on bill & KOT (this order only, optional)</Label>
+            <NameInput
+              type="text"
+              maxLength={255}
+              value={lineName}
+              onChange={e => setLineName(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={displayName}
               $themeColor={themeColor}
             />
           </InputGroup>

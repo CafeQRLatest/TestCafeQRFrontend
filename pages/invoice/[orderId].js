@@ -245,7 +245,7 @@ export default function PublicInvoicePage() {
                   {invoice.lines && invoice.lines.map((line, idx) => (
                     <div key={idx} className="ebill-table-row">
                       <div className="col-item">
-                        <span className="item-name">{line.productName}</span>
+                        <span className="item-name">{line.lineName || line.productName}</span>
                         {line.description && <span className="item-note">{line.description}</span>}
                       </div>
                       <div className="col-qty">{formatQty(line.quantity || 1, uomPrecisionOf(line))}</div>

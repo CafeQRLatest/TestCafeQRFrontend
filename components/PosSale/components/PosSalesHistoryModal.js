@@ -237,8 +237,7 @@ const LoadMoreBtn = styled.button`
   }
 `;
 
-export default function PosSalesHistoryModal({ open, onClose, currencySym = '', onPrint }) {
-  const currencyDecimals = useCurrencyDecimals();
+export default function PosSalesHistoryModal({ open, onClose, currencySym = '', onPrint }) {  const currencyDecimals = useCurrencyDecimals();
   const { timezone, canPrintOrder } = useAuth();
   const { orders, loading, hasMore, fetchHistory, searchHistoryDebounced, loadMore } = usePosSalesHistory();
   const [searchTerm, setSearchTerm] = useState('');

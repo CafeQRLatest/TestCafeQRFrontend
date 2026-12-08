@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { FaShoppingBag } from 'react-icons/fa';
 import useCounterSaleController from './hooks/useCounterSaleController';
@@ -33,6 +33,12 @@ export default function CounterSaleContainer(props) {
 
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [showCameraScanner, setShowCameraScanner] = useState(false);
+
+  // After a successful settle/kitchen order the cart is cleared, but this container can stay mounted,
+  // so the mobile cart drawer must close here.
+  useEffect(() => {
+    if (cart.items.length === 0) setMobileCartOpen(false);
+  }, [cart.items.length]);
 
   const handleUnknownBarcode = React.useCallback((scannedCode) => {
     if (ui.notify) ui.notify('info', `Unrecognized barcode (${scannedCode}). Enter product details to save.`);

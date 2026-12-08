@@ -81,6 +81,12 @@ import {
 const money = (value, symbol = '', dp = 2) => `${symbol}${Number(value || 0).toFixed(dp)}`;
 
 // Quantity shown with the line's UOM precision (e.g. kg with 5 decimals -> 8.67900).
+// Item label: per-order name (open-price) together with the actual product name.
+const lineNameText = (item) => {
+  const product = item.productName || item.itemName || item.name || 'Item';
+  const custom = item.lineName || item.line_name;
+  return custom && custom !== product ? `${custom} · ${product}` : product;
+};
 const lineQtyText = (line) => formatQty(line.quantity || line.qty || 1, uomPrecisionOf(line));
 
 // Total quantity of several lines, using the largest precision among them.
@@ -489,7 +495,7 @@ function LiveOrderBoardView({
                     {order.lines.map((item, idx) => (
                       <li key={idx} className="lob-item">
                         <span className="lob-item-qty">{lineQtyText(item)}×</span>
-                        <span className="lob-item-name">{item.productName || item.itemName || item.name || 'Item'}</span>
+                        <span className="lob-item-name">{lineNameText(item)}</span>
                         <span className="lob-item-price">{money(getItemLineTotal(item), sym, currencyDecimals)}</span>
                       </li>
                     ))}
@@ -633,7 +639,6 @@ export default function PosOrderTypeModal({
     config?.sendToKitchenEnabled !== false &&
     (isKitchenModuleEnabled(config) || (hasModule ? hasModule('KOT', orgId) : true))
   );
-
   // Sound Alerts state
   const [soundEnabled, setSoundEnabled] = useState(true);
   
@@ -2560,7 +2565,7 @@ export default function PosOrderTypeModal({
                   {(selectedLiveOrder.lines || []).map((item, idx) => (
                     <div key={idx} className="pos-modal-item-row pos-order-item-row-res" style={S.orderItemRow}>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, overflow: 'hidden' }}>
-                        <span style={S.itemNameText}>{item.productName || item.itemName || item.name || 'Item'}</span>
+                        <span style={S.itemNameText}>{lineNameText(item)}</span>
                         {item.notes && <span style={S.itemNotesText}>{item.notes}</span>}
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>

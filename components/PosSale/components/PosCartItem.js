@@ -444,8 +444,8 @@ export default function PosCartItem({
       <ItemWrapper $isWide={true}>
         <WideRow>
           <WideLeft>
-            <ItemTitle title={item.displayName || item.name}>
-              {item.displayName || item.name}
+            <ItemTitle title={item.lineName ? `${item.lineName} (${item.displayName || item.name})` : (item.displayName || item.name)}>
+              {item.lineName ? `${item.lineName} · ${item.displayName || item.name}` : (item.displayName || item.name)}
             </ItemTitle>
 
             {hasDiscount && <DiscountTag>-{discountLabel}</DiscountTag>}
@@ -544,8 +544,8 @@ export default function PosCartItem({
   return (
     <ItemWrapper $isWide={false}>
       <CompactTopRow>
-        <ItemTitle title={item.displayName || item.name}>
-          {item.displayName || item.name}
+        <ItemTitle title={item.lineName ? `${item.lineName} (${item.displayName || item.name})` : (item.displayName || item.name)}>
+          {item.lineName ? `${item.lineName} · ${item.displayName || item.name}` : (item.displayName || item.name)}
         </ItemTitle>
         <LineTotal $themeColor={theme?.main}>
           {sym}{lineTotal.toFixed(currencyDecimalPlaces)}

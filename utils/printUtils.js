@@ -216,6 +216,7 @@ function normalizeDisplayItem(raw) {
     category: getCategoryName(raw, menu),
     uom_precision: raw?.uom_precision ?? raw?.uomPrecision ?? menu?.uomPrecision ?? menu?.uom?.uomPrecision,
     description: pickValue(raw, ["description", "notes", "line_notes", "itemNotes", "kitchenNote", "kitchen_note"], null) || null,
+    line_name: getLineCustomName(raw) || null,
   };
 }
 
@@ -359,6 +360,36 @@ function getDocumentBool(documentKey, suffix, genericKey, fallback = true) {
   return getLocalBool(prefix + suffix, getLocalBool(genericKey, fallback));
 }
 
+/** Per-order display name typed in the open-price popup (never the product master). */
+export function getLineCustomName(line) {
+  const v = line?.lineName ?? line?.line_name;
+  const t = typeof v === "string" ? v.trim() : "";
+  return t || "";
+}
+
+/**
+ * Returns a copy of `order` whose lines show their per-order custom name (open-price items)
+ * instead of the product name. Lines without a custom name keep the product name.
+ * `documentKey` ("KOT" | "RECEIPT") is kept for callers but no longer changes the result.
+ * Safe to call more than once.
+ */
+export function applyLineCustomNames(order, documentKey = "RECEIPT") {
+  if (!order || typeof order !== "object") return order;
+  let changed = false;
+  const next = { ...order };
+  for (const key of ORDER_ITEM_KEYS) {
+    const arr = order[key];
+    if (!Array.isArray(arr) || !arr.length) continue;
+    next[key] = arr.map((l) => {
+      const custom = getLineCustomName(l);
+      if (!custom) return l;
+      changed = true;
+      return { ...l, productName: custom, product_name: custom, name: custom, item_name: custom, itemName: custom, displayName: custom, display_name: custom };
+    });
+  }
+  return changed ? next : order;
+}
+
 function fmtRate(n) {
   const x = Number(n || 0);
   if (!Number.isFinite(x)) return "0";
@@ -485,7 +516,7 @@ export function buildKotText(order, restaurantProfile) {
     const ALIGN_RIGHT = disableEsc ? "" : (ESC + "a" + b(50));
     const SIZE_1X = GS + "!" + b(0x00);
 
-    const items = toDisplayItems(order);
+    const items = toDisplayItems(applyLineCustomNames(order, "KOT"));
     const _rawRemoved = Array.isArray(order?.removed_items) && order.removed_items.length
       ? order.removed_items
       : Array.isArray(order?.removedItems) && order.removedItems.length
@@ -734,7 +765,7 @@ export function buildReceiptText(order, bill, restaurantProfile) {
     const ALIGN_RIGHT = disableEsc ? "" : (ESC + "a" + b(50));
     const SIZE_1X = GS + "!" + b(0x00);
 
-    const items = toDisplayItems(order);
+    const items = toDisplayItems(applyLineCustomNames(order, "RECEIPT"));
     const layout = getLayout(restaurantProfile, "RECEIPT");
     const W = layout.innerCols;
     const dashes = () => "-".repeat(W);

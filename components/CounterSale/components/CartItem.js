@@ -69,7 +69,10 @@ export default function CartItem({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, flex: 1 }}>
           <div style={{ fontWeight: 700, fontSize: '11.5px', color: '#1e293b', lineHeight: '1.25', wordBreak: 'break-word', minWidth: 0, flex: 1 }}>
-            {item.displayName || item.name}
+            {item.lineName || item.displayName || item.name}
+            {item.lineName && (
+              <div style={{ fontWeight: 500, fontSize: '10px', color: '#94a3b8' }}>{item.displayName || item.name}</div>
+            )}
           </div>
           {/* Edit product button */}
           <button

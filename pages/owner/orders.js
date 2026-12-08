@@ -2663,7 +2663,8 @@ export default function OrdersPage() {
                       const discount = Number(line.discount_amount || line.discountAmount || 0);
                       const tax = Number(line.tax_amount || line.taxAmount || 0);
                       const lineTotal = Number(line.line_total || line.lineTotal || (unitPrice * qty) || 0);
-                      const displayName = line.variant_name ? `${line.name} (${line.variant_name})` : (line.name || line.productName || 'Item');
+                      const shownName = line.line_name ? `${line.line_name} · ${line.name}` : line.name;
+                      const displayName = line.variant_name ? `${shownName} (${line.variant_name})` : (shownName || line.productName || 'Item');
                       const metaParts = [
                         line.category || line.categoryName,
                         unitPrice ? `${sym}${unitPrice.toFixed(currencyDecimals)} each` : null,

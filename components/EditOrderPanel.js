@@ -148,6 +148,7 @@ function normalizeLine(line, index) {
     taxCode: line.taxCode ?? line.tax_code ?? null,
     taxName: line.taxName ?? line.tax_name ?? null,
     description: line.description || line.notes || line.lineNotes || line.line_notes || line.itemNotes || '',
+    lineName: line.lineName || line.line_name || null,
   };
 }
 
@@ -253,6 +254,7 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
   const linePrecisionOf = (line) => uomPrecisionOf(line) || uomPrecisionOf(products.find(p => String(p.id) === String(line.productId)) || {});
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [productsLoading, setProductsLoading] = useState(true);
   const [variantProduct, setVariantProduct] = useState(null);
   const [variantLoading, setVariantLoading] = useState(false);
   const [variablePriceProduct, setVariablePriceProduct] = useState(null);
@@ -376,24 +378,34 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
     let alive = true;
     (async () => {
       try {
-        const [orderRes, productsRes, configRes] = await Promise.all([
+        // The full product list is slow on large catalogues. Start it right away but don't make the
+        // order lines wait for it: the panel opens as soon as the order and config are in.
+        const productsPromise = api.get('/api/v1/products');
+        productsPromise
+          .then((productsRes) => {
+            if (!alive) return;
+            const list = productsRes.data.data || [];
+            setProducts(list);
+            const precisionById = new Map(list.map(p => [String(p.id), uomPrecisionOf(p)]));
+            setLines(prev => prev.map(l => (
+              l.uomPrecision ? l : { ...l, uomPrecision: precisionById.get(String(l.productId ?? l.product_id)) || 0 }
+            )));
+          })
+          .catch(() => null)
+          .finally(() => { if (alive) setProductsLoading(false); });
+        const [orderRes, configRes] = await Promise.all([
           order?.id ? api.get(`/api/v1/orders/${order.id}`) : Promise.resolve({ data: { data: order } }),
-          api.get('/api/v1/products'),
           api.get('/api/v1/configurations').catch(() => ({ data: { data: null } })),
         ]);
         if (!alive) return;
         const loadedOrder = orderRes.data.data || order;
         setFullOrder(loadedOrder);
         setOrderNote(loadedOrder?.remarks || loadedOrder?.description || loadedOrder?.comments || loadedOrder?.note || '');
-        const productPrecisionById = new Map(
-          (productsRes.data.data || []).map(p => [String(p.id), uomPrecisionOf(p)])
-        );
         const linesWithPrecision = (loadedOrder?.lines || []).map(l => ({
           ...l,
-          uomPrecision: uomPrecisionOf(l) || productPrecisionById.get(String(l.productId ?? l.product_id)) || 0,
+          uomPrecision: uomPrecisionOf(l) || 0,
         }));
         setLines(consolidateLoadedLines(linesWithPrecision));
-        setProducts(productsRes.data.data || []);
         setConfig(configRes.data.data || null);
 
         const loadedDiscountType = normalizeDiscountType(
@@ -612,7 +624,7 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
     upsertLine(productToLine(product));
   };
 
-  const handleConfirmVariablePrice = (product, customPrice, customQty = 1) => {
+  const handleConfirmVariablePrice = (product, customPrice, customQty = 1, lineName = null) => {
     if (!product || isNaN(customPrice) || customPrice < 0) return;
     const qty = Number(customQty) || 1;
     const isVariant = Boolean(product.variantId);
@@ -629,6 +641,7 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
       cartKey: uniqueKey,
       quantity: qty,
       unitPrice: customPrice,
+      lineName: (typeof lineName === 'string' && lineName.trim()) ? lineName.trim() : null,
     });
     setVariablePriceProduct(null);
   };
@@ -940,6 +953,7 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
         manualDiscountAmount: line.manualDiscountAmount,
         manualDiscountPercent: line.manualDiscountPercent,
         description: line.description || line.notes || line.lineNotes || null,
+        lineName: line.lineName || null,
       };
     });
 
@@ -1020,7 +1034,7 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
               </SearchBox>
             </SectionHead>
             <ScrollList>
-              {loading ? (
+              {loading || (productsLoading && search.trim()) ? (
                 <EmptyState>Loading products...</EmptyState>
               ) : !search.trim() ? (
                 <EmptyState style={{ color: '#94a3b8' }}>Type to search and add products</EmptyState>
@@ -1070,7 +1084,7 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
                       }
                     }}
                   >
-                    <strong>{line.displayName || line.productName}</strong>
+                    <strong>{line.lineName ? `${line.lineName} · ${line.displayName || line.productName}` : (line.displayName || line.productName)}</strong>
                     <span>{sym}{Number(line.unitPrice || 0).toFixed(config?.currencyDecimalPlaces ?? 2)} each</span>
                   </LineInfo>
                   <QtyGroup>
@@ -1307,7 +1321,7 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
                       return (
                         <DiscountRow key={key}>
                           <DiscountRowInfo>
-                            <span>{item.displayName || item.productName}</span>
+                            <span>{item.lineName ? `${item.lineName} · ${item.displayName || item.productName}` : (item.displayName || item.productName)}</span>
                             <small>{sym}{Number(item.unitPrice || 0).toFixed(dp)} x {formatQty(item.quantity, uomPrecisionOf(item))}</small>
                           </DiscountRowInfo>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>

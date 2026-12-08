@@ -147,7 +147,7 @@ export default function useCart({ notify }) {
     });
   }, [openVariantSelector, addPreparedToCart]);
 
-  const addVariablePriceToCart = useCallback((product, customPrice, qty = 1) => {
+  const addVariablePriceToCart = useCallback((product, customPrice, qty = 1, lineName = null) => {
     const isVariant = Boolean(product.variantId);
     const baseKey = isVariant ? `${product.productId || product.id}:${product.variantId}` : `${product.productId || product.id}`;
     const displayName = product.displayName || (product.variantName ? `${product.name} (${product.variantName})` : product.name);
@@ -165,6 +165,7 @@ export default function useCart({ notify }) {
       name: displayName,
       price: customPrice,
       is_custom_price: true,
+      lineName: (typeof lineName === 'string' && lineName.trim()) ? lineName.trim() : null,
       qty,
       description: null
     });

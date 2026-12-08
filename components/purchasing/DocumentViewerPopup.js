@@ -90,7 +90,9 @@ const toCartItems = (lines) => {
       ...line,
       cartKey: key,
       displayName: (() => {
-        const base = line.productName || line.product_name || line.name || 'Item';
+        const prod = line.productName || line.product_name || line.name || 'Item';
+        const ln = line.lineName || line.line_name;
+        const base = ln ? `${ln} · ${prod}` : prod;
         const variant = line.variantName || line.variant_name || '';
         return variant ? `${base} (${variant})` : base;
       })(),
@@ -1566,7 +1568,8 @@ export default function DocumentViewerPopup({
                             </thead>
                             <tbody>
                               {rev.lines.map((l, li) => {
-                                const baseName = l.productName || l.name || '—';
+                                const baseProd = l.productName || l.name || '—';
+                                const baseName = (l.lineName || l.line_name) ? `${l.lineName || l.line_name} · ${baseProd}` : baseProd;
                                 const variantName = l.variantName || l.variant_name || '';
                                 const displayName = variantName ? `${baseName} (${variantName})` : baseName;
                                 return (
@@ -1738,7 +1741,8 @@ export default function DocumentViewerPopup({
                           <td className="col-product">
                             <span className="dv-pname">
                               {(() => {
-                                const base = l.productName || l.name || '—';
+                                const baseProd = l.productName || l.name || '—';
+                                const base = (l.lineName || l.line_name) ? `${l.lineName || l.line_name} · ${baseProd}` : baseProd;
                                 const variant = l.variantName || l.variant_name || '';
                                 return variant ? `${base} (${variant})` : base;
                               })()}

@@ -46,8 +46,7 @@ function isNativeAndroid() {
   }
 }
 
-export default function PrinterSetupCard({ restaurantId, config, onConfigChange, androidOnly = false }) {
-  // ---------- Paper settings ----------
+export default function PrinterSetupCard({ restaurantId, config, onConfigChange, androidOnly = false }) {  // ---------- Paper settings ----------
   // Use props if available, otherwise fallback to localStorage
   const paperMm = config?.paper_mm ?? '58';
   const cols = config?.print_cols ?? '32';

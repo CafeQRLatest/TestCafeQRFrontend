@@ -3,7 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import api from './api';
 import { isKnownOffline } from './networkState';
 import { printUniversal } from './printGateway';
-import { buildKotText, buildReceiptText } from './printUtils';
+import { buildKotText, buildReceiptText, applyLineCustomNames } from './printUtils';
 import { bitmapToPngBase64, logoUrlToBitmapGrid } from './logoBitmap';
 import { isNativePrintServicePaired } from './printServiceClient';
 import { ensurePrintTemplatesSynced } from './printTemplateSync';
@@ -448,6 +448,9 @@ async function printClaimedJob(job) {
       return normalized;
     }
   }
+
+  // Open-price lines: use the per-order custom name when this station's KOT/bill template allows it.
+  normalized.order = applyLineCustomNames(normalized.order, normalized.kind === 'kot' ? 'KOT' : 'RECEIPT');
 
   if (normalized.kind === 'kot' && !normalized.printerProfileId) {
     const { printKotByStation } = require('./kotRouter');

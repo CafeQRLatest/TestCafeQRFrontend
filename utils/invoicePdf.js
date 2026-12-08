@@ -12,6 +12,7 @@ import { isLoyaltyModuleEnabled } from './moduleVisibility';
 import { formatTzDate } from './timezoneUtils';
 import { buildTaxBreakdown } from './taxSplit';
 import { formatQty, uomPrecisionOf } from '../components/CounterSale/domain/quantity';
+import { applyLineCustomNames } from './printUtils';
 
 // ── helpers ────────────────────────────────────────────────────────────────────
 
@@ -337,7 +338,8 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
     ? Array.from(new Set(paymentsList.map(p => p.paymentMethod || p.payment_method).filter(Boolean))).join(', ')
     : rawPayMethod;
 
-  const lines    = order.lines || invoiceData?.lines || [];
+  // Open-price lines print their per-order custom name when the bill template allows it.
+  const lines    = applyLineCustomNames({ lines: order.lines || invoiceData?.lines || [] }, 'RECEIPT').lines;
   const gross    = Number(invoiceData?.grossAmount    || invoiceData?.gross_amount    || order?.grossAmount    || order?.gross_amount    || 0);
   const taxTotal = Number(invoiceData?.totalTaxAmount || invoiceData?.total_tax_amount|| order?.totalTaxAmount|| order?.total_tax_amount|| 0);
   const discount = Number(invoiceData?.totalDiscountAmount || invoiceData?.total_discount_amount || order?.totalDiscountAmount || order?.total_discount_amount || 0);
@@ -883,6 +885,7 @@ export async function downloadPublicInvoicePdf(dto) {
     grandTotal: dto.grandTotal,
     lines: (dto.lines || []).map(l => ({
       productName: l.productName,
+      lineName: l.lineName,
       quantity: l.quantity,
       unitPrice: l.unitPrice,
       taxRate: l.taxRate,

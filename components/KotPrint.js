@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useCurrencyDecimals } from '../hooks/useCurrencyConfig';
 import { useCurrencySymbol } from '../hooks/useCurrencySymbol';
-import { buildReceiptText, buildKotText, downloadTextAndShare, toDisplayItems } from '../utils/printUtils';
+import { buildReceiptText, buildKotText, downloadTextAndShare, toDisplayItems, applyLineCustomNames } from '../utils/printUtils';
 import { bitmapToPngBase64, logoUrlToBitmapGrid } from '../utils/logoBitmap';
 import api from '../utils/api';
 import { printUniversal } from '../utils/printGateway';
@@ -426,7 +426,8 @@ export default function KotPrint({ order, onClose, onPrint, autoPrint = true, ki
     lockRef.current = true;
 
     try {
-      const normalizedOrder = mergeOrderForPrint(fullOrder, order);
+      // Open-price lines: swap in the per-order custom name (per KOT/bill template flag) before any renderer sees the order.
+      const normalizedOrder = applyLineCustomNames(mergeOrderForPrint(fullOrder, order), kind === 'kot' ? 'KOT' : 'RECEIPT');
       const isEdited = Boolean(normalizedOrder?.is_edited || normalizedOrder?.isEdited || order?.is_edited || order?.isEdited);
       const isManual = Boolean(order?._manualPrint);
       if (!isManual && autoPrint && normalizedOrder?.id && hasPrintedRecently(normalizedOrder.id, kind, isEdited)) {
