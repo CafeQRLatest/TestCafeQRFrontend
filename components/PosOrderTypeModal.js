@@ -1808,7 +1808,8 @@ export default function PosOrderTypeModal({
         }
       }
     } catch (e) {
-      const isStockWarning = e.response?.status === 409 ||
+      // Only a real stock warning counts; other 409s must not show the stock popup.
+      const isStockWarning =
         (e.response?.data?.message && String(e.response.data.message).startsWith('STOCK_WARNING:')) ||
         (Array.isArray(e.response?.data?.warnings) && e.response.data.warnings.length > 0);
 

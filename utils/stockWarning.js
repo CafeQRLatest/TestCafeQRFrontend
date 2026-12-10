@@ -4,8 +4,8 @@
 
 export function isStockWarningError(err) {
   const data = err?.response?.data;
-  return err?.response?.status === 409 ||
-    (data?.message && String(data.message).startsWith('STOCK_WARNING:')) ||
+  // Only a real stock warning counts; other 409s (duplicate, concurrent edit) must not show it.
+  return (data?.message && String(data.message).startsWith('STOCK_WARNING:')) ||
     (Array.isArray(data?.warnings) && data.warnings.length > 0);
 }
 

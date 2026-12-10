@@ -376,7 +376,8 @@ export default function useOrderSubmission({ timezone, createOrderFn = createOrd
         if (onBack) onBack();
       }
     } catch (err) {
-      const isStockWarning = err.response?.status === 409 ||
+      // Only a real stock warning counts; other 409s must not show the stock popup.
+      const isStockWarning =
         (err.response?.data?.message && String(err.response.data.message).startsWith('STOCK_WARNING:')) ||
         (err.message && String(err.message).startsWith('STOCK_WARNING:')) ||
         (Array.isArray(err.response?.data?.warnings) && err.response.data.warnings.length > 0);
