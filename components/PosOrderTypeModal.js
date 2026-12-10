@@ -337,6 +337,7 @@ function LiveOrderBoardView({
   onEditOrder,
   onCancelOrder,
   onChangeTable,
+  onChangeOrderType,
   onNewOrder,
   newOrderLabel = '+ New Order',
 }) {
@@ -425,7 +426,8 @@ function LiveOrderBoardView({
               .filter(Boolean);
             const canChangeTable = Boolean(onChangeTable) && !['COMPLETED', 'CANCELLED', 'VOID'].includes(s);
             const showPrint = canPrintOrder !== false;
-            const toolCount = (showPrint ? 2 : 0) + 2 + (canCancelOrder ? 1 : 0);
+            const canChangeType = Boolean(onChangeOrderType) && !['COMPLETED', 'CANCELLED', 'VOID', 'MERGED'].includes(s);
+            const toolCount = (showPrint ? 2 : 0) + 2 + (canChangeType ? 1 : 0) + (canCancelOrder ? 1 : 0);
             const hasMeta = Boolean(order.customerPhone || order.customerName || order.deliveryAddress);
             const note = order.notes || order.remarks || order.specialInstructions;
 
@@ -582,6 +584,16 @@ function LiveOrderBoardView({
                       title={isEditBusy ? 'Opening editor...' : (hasEdited ? 'Order edited (Click to edit again)' : 'Edit Order')}
                       onClick={() => onEditOrder && onEditOrder(order)}
                     />
+                    {canChangeType && (
+                      <CardToolBtn
+                        tone="sky"
+                        icon={FaExchangeAlt}
+                        label="Type"
+                        disabled={isThisOrderBusy}
+                        title="Change Order Type (Dine-in / Takeaway / Delivery)"
+                        onClick={() => onChangeOrderType(order)}
+                      />
+                    )}
                     {canCancelOrder && (
                       <CardToolBtn
                         tone="rose"
@@ -835,6 +847,14 @@ export default function PosOrderTypeModal({
   const [changeTableSearch, setChangeTableSearch] = useState('');
   const [changeTableFloor, setChangeTableFloor] = useState('ALL');
   const [changeTableBusy, setChangeTableBusy] = useState(false);
+  // Change order type (Dine-in / Takeaway / Delivery) for a live order
+  const [changeTypeOrder, setChangeTypeOrder] = useState(null);
+  const [changeTypeTarget, setChangeTypeTarget] = useState(null);
+  const [changeTypeTable, setChangeTypeTable] = useState(null);
+  const [changeTypeAddress, setChangeTypeAddress] = useState('');
+  const [changeTypeName, setChangeTypeName] = useState('');
+  const [changeTypePhone, setChangeTypePhone] = useState('');
+  const [changeTypeBusy, setChangeTypeBusy] = useState(false);
   // "Merge table" mode: picking a table adds it to the order instead of moving the order
   const [changeTableJoin, setChangeTableJoin] = useState(false);
   const [changeTableJoinSel, setChangeTableJoinSel] = useState([]);
@@ -1304,6 +1324,69 @@ export default function PosOrderTypeModal({
       notify('error', 'Failed to move table: ' + (err.response?.data?.message || err.message));
     } finally {
       setChangeTableBusy(false);
+    }
+  };
+
+  // ── Change order type (Dine-in / Takeaway / Delivery) ──
+  const currentTypeOf = (order) => {
+    const raw = String(order?.fulfillmentType || order?.fulfillment_type || '').toUpperCase();
+    if (raw) return raw;
+    return order?.tableNumber && String(order.tableNumber).toUpperCase() !== 'COUNTER' ? 'DINE_IN' : 'TAKEAWAY';
+  };
+
+  const closeChangeType = () => {
+    setChangeTypeOrder(null);
+    setChangeTypeTarget(null);
+    setChangeTypeTable(null);
+    setChangeTypeAddress('');
+    setChangeTypeName('');
+    setChangeTypePhone('');
+  };
+
+  const openChangeType = (order) => {
+    setSelectedLiveOrder(null);
+    setChangeTypeTarget(null);
+    setChangeTypeTable(null);
+    setChangeTypeAddress('');
+    setChangeTypeName(order?.customerName || '');
+    setChangeTypePhone(order?.customerPhone || '');
+    setChangeTypeOrder(order);
+  };
+
+  const changeTypeTables = useMemo(() => {
+    if (!changeTypeOrder) return [];
+    return activeTables.filter(table => {
+      if (table.isactive === 'N' || table.is_active === 'N' || table.isActive === false || table.is_active === false) return false;
+      if (String(table.status || 'AVAILABLE').toUpperCase() !== 'AVAILABLE') return false;
+      return !resolveActiveOrderForTable(table);
+    });
+  }, [changeTypeOrder, activeTables, resolveActiveOrderForTable]);
+
+  const handleChangeOrderType = async () => {
+    if (!changeTypeOrder || !changeTypeTarget) return;
+    if (changeTypeTarget === 'DINE_IN' && !changeTypeTable) {
+      notify('error', 'Select a table for dine-in');
+      return;
+    }
+    setChangeTypeBusy(true);
+    try {
+      await api.post(`/api/v1/orders/${changeTypeOrder.id}/change-order-type`, {
+        fulfillmentType: changeTypeTarget,
+        tableId: changeTypeTarget === 'DINE_IN' ? changeTypeTable.id : undefined,
+        deliveryAddress: changeTypeTarget === 'DELIVERY' ? changeTypeAddress.trim() || undefined : undefined,
+        customerName: changeTypeTarget === 'DELIVERY' ? changeTypeName.trim() || undefined : undefined,
+        customerPhone: changeTypeTarget === 'DELIVERY' ? changeTypePhone.trim() || undefined : undefined,
+      });
+      const label = changeTypeTarget === 'DINE_IN' ? 'Dine-in' : changeTypeTarget === 'DELIVERY' ? 'Delivery' : 'Takeaway';
+      notify('success', `Order changed to ${label}`);
+      closeChangeType();
+      fetchLiveOrders();
+      fetchActiveTables();
+      onRefreshTables?.();
+    } catch (err) {
+      notify('error', 'Failed to change order type: ' + (err.response?.data?.message || err.message));
+    } finally {
+      setChangeTypeBusy(false);
     }
   };
 
@@ -1924,6 +2007,7 @@ export default function PosOrderTypeModal({
           setCancelOrder(order);
         }}
         onChangeTable={setChangeTableOrder}
+        onChangeOrderType={openChangeType}
       />
     );
   };
@@ -2971,6 +3055,116 @@ export default function PosOrderTypeModal({
         </div>
       )}
 
+
+      {/* ── Change Order Type Modal (Dine-in / Takeaway / Delivery) ── */}
+      {changeTypeOrder && (() => {
+        const cur = currentTypeOf(changeTypeOrder);
+        const options = [
+          { key: 'DINE_IN', label: 'Dine-in', show: activeTables.length > 0 || cur === 'DINE_IN' },
+          { key: 'TAKEAWAY', label: 'Takeaway', show: true },
+          { key: 'DELIVERY', label: 'Delivery', show: isDeliveryConfigOn || cur === 'DELIVERY' },
+        ].filter(o => o.show);
+        const canConfirm = changeTypeTarget && (changeTypeTarget !== 'DINE_IN' || changeTypeTable) && !changeTypeBusy;
+        const input = { width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid #e2e8f0', fontSize: 13, fontFamily: 'inherit', boxSizing: 'border-box' };
+        return (
+          <div style={{ ...S.modalBackdrop, zIndex: 10010 }} onClick={() => { if (!changeTypeBusy) closeChangeType(); }}>
+            <div
+              className="pos-modal-dialog-responsive"
+              style={{ ...S.modalDialog, maxWidth: 460, borderRadius: 18, boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)', position: 'relative' }}
+              onClick={e => e.stopPropagation()}
+            >
+              <div style={{ padding: '16px 20px', borderBottom: '1px solid #f1f5f9' }}>
+                <h3 style={{ fontSize: 16, fontWeight: 800, margin: 0, color: '#0f172a' }}>Change Order Type</h3>
+                <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
+                  Order #{changeTypeOrder.dailyBillNo || changeTypeOrder.orderNo || changeTypeOrder.order_no || String(changeTypeOrder.id).slice(0, 8)} · Currently <strong style={{ color: '#ea580c' }}>{cur.replace('_', '-').toLowerCase()}</strong>
+                </div>
+              </div>
+              <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {options.map(o => {
+                    const active = changeTypeTarget === o.key;
+                    const isCurrent = o.key === cur;
+                    return (
+                      <button
+                        key={o.key}
+                        type="button"
+                        disabled={isCurrent || changeTypeBusy}
+                        onClick={() => { setChangeTypeTarget(o.key); setChangeTypeTable(null); }}
+                        style={{
+                          flex: 1, padding: '10px 8px', borderRadius: 10, fontSize: 13, fontWeight: 700, fontFamily: 'inherit',
+                          cursor: isCurrent ? 'not-allowed' : 'pointer',
+                          border: `1.5px solid ${active ? '#ea580c' : '#e2e8f0'}`,
+                          background: active ? '#fff7ed' : isCurrent ? '#f1f5f9' : '#ffffff',
+                          color: active ? '#c2410c' : isCurrent ? '#94a3b8' : '#334155',
+                        }}
+                      >
+                        {o.label}{isCurrent ? ' (current)' : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {changeTypeTarget === 'DINE_IN' && (
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 6 }}>Select an available table</div>
+                    {changeTypeTables.length === 0 ? (
+                      <div style={{ fontSize: 12, color: '#94a3b8' }}>No tables are available right now.</div>
+                    ) : (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 180, overflowY: 'auto' }}>
+                        {changeTypeTables.map(t => {
+                          const sel = changeTypeTable && String(changeTypeTable.id) === String(t.id);
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => setChangeTypeTable(t)}
+                              style={{
+                                padding: '7px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer',
+                                border: `1.5px solid ${sel ? '#ea580c' : '#e2e8f0'}`,
+                                background: sel ? '#fff7ed' : '#ffffff',
+                                color: sel ? '#c2410c' : '#334155',
+                              }}
+                            >
+                              Table {t.tableNumber}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {changeTypeTarget === 'DELIVERY' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <input style={input} placeholder="Customer name (optional)" value={changeTypeName} onChange={e => setChangeTypeName(e.target.value)} />
+                    <input style={input} placeholder="Phone (optional)" value={changeTypePhone} onChange={e => setChangeTypePhone(e.target.value)} />
+                    <textarea style={{ ...input, minHeight: 60, resize: 'vertical' }} placeholder="Delivery address" value={changeTypeAddress} onChange={e => setChangeTypeAddress(e.target.value)} />
+                  </div>
+                )}
+
+                {cur === 'DINE_IN' && changeTypeTarget && changeTypeTarget !== 'DINE_IN' && (
+                  <div style={{ fontSize: 12, color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: '8px 10px' }}>
+                    The table(s) on this order will be freed.
+                  </div>
+                )}
+              </div>
+              <div style={{ padding: '12px 20px', borderTop: '1px solid #f1f5f9', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" disabled={changeTypeBusy} onClick={closeChangeType} style={{ padding: '9px 16px', borderRadius: 10, border: '1px solid #e2e8f0', background: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!canConfirm}
+                  onClick={handleChangeOrderType}
+                  style={{ padding: '9px 16px', borderRadius: 10, border: 'none', background: canConfirm ? '#ea580c' : '#fdba74', color: '#fff', fontWeight: 800, fontSize: 13, cursor: canConfirm ? 'pointer' : 'not-allowed', fontFamily: 'inherit' }}
+                >
+                  {changeTypeBusy ? 'Changing…' : 'Change Type'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ── Change Table Modal (Transfer Live Order to New Table) ── */}
       {changeTableOrder && (
