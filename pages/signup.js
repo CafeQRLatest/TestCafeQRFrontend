@@ -7,6 +7,7 @@ import api from '../utils/api'
 
 const COUNTRY_OPTIONS = [
   { label: 'India', value: 'IN' },
+  { label: 'Maldives', value: 'MV' },
   { label: 'United Arab Emirates', value: 'AE' },
   { label: 'Saudi Arabia', value: 'SA' },
   { label: 'Qatar', value: 'QA' },
