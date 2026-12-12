@@ -12,11 +12,12 @@ import PurchaseCards from '../../components/purchasing/PurchaseCards';
 import PurchaseForm from '../../components/purchasing/PurchaseForm';
 import PurchaseDocumentViewerPopup from '../../components/purchasing/PurchaseDocumentViewerPopup';
 import PurchaseBillScanModal from '../../components/purchasing/PurchaseBillScanModal';
+import PurchaseExcelImportModal from '../../components/purchasing/PurchaseExcelImportModal';
 import { usePurchaseOrders } from '../../hooks/usePurchaseOrders';
 import { formatTzDate } from '../../utils/timezoneUtils';
 import api from '../../utils/api';
 import { 
-  FaPlus, FaArrowLeft, FaCheckCircle, FaExclamationCircle, FaFileInvoiceDollar, FaBan, FaCamera 
+  FaPlus, FaArrowLeft, FaCheckCircle, FaExclamationCircle, FaFileInvoiceDollar, FaBan, FaCamera, FaFileExcel 
 } from 'react-icons/fa';
 import styles from '../../components/purchasing/Purchasing.module.css';
 
@@ -39,6 +40,7 @@ function PurchaseContent() {
     vendors,
     warehouses,
     products,
+    paymentTypes,
     loading,
     saving,
     view,
@@ -79,6 +81,7 @@ function PurchaseContent() {
     po,
     setPo,
     toast,
+    fetchDrafts,
     fetchHistory,
     addProduct,
     updateLine,
@@ -98,6 +101,7 @@ function PurchaseContent() {
     stepOk,
     warehouseStock,
     reloadProducts,
+    reloadVendors,
     STATUS_CFG,
   } = usePurchaseOrders();
 
@@ -109,8 +113,9 @@ function PurchaseContent() {
     }
   }, [router.query.view, setView]);
 
-  // ── AI Purchase Bill Scanner State ───────────────────────────────────────
+  // ── AI Purchase Bill Scanner & Excel Import State ────────────────────────
   const [showBillScanner, setShowBillScanner] = useState(false);
+  const [showExcelImport, setShowExcelImport] = useState(false);
 
   const handleApplyScannedBill = useCallback((scannedData) => {
     setPo(prev => ({
@@ -119,8 +124,10 @@ function PurchaseContent() {
       warehouseId: scannedData.warehouseId || prev.warehouseId,
       orderDate: scannedData.orderDate || prev.orderDate,
       reference: scannedData.reference || prev.reference,
+      description: scannedData.description !== undefined ? scannedData.description : prev.description,
       lines: scannedData.lines || [],
       totalAmount: scannedData.subtotal || 0,
+      totalDiscountAmount: scannedData.totalDiscountAmount || 0,
       totalTaxAmount: scannedData.taxTotal || 0,
       grandTotal: scannedData.grandTotal || 0,
     }));
@@ -132,6 +139,11 @@ function PurchaseContent() {
     fetchHistory();
     setView('history');
   }, [fetchHistory, setView]);
+
+  const handleExcelBatchCompleted = useCallback(() => {
+    fetchHistory();
+    fetchDrafts();
+  }, [fetchHistory, fetchDrafts]);
 
   // ── Multi-Select Bulk Actions State ───────────────────────────────────────
   const [selectedOrderIds, setSelectedOrderIds] = useState(new Set());
@@ -312,6 +324,26 @@ function PurchaseContent() {
           <div className={`${styles['po-wrap']} po-wrap`}>
             {/* Top Action Bar */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '12px', gap: '10px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => setShowExcelImport(true)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+                  color: '#ffffff',
+                  border: 'none',
+                  padding: '8px 16px',
+                  borderRadius: '20px',
+                  fontWeight: '700',
+                  fontSize: '13px',
+                  cursor: 'pointer',
+                  boxShadow: '0 3px 10px rgba(5, 150, 105, 0.25)',
+                }}
+              >
+                <FaFileExcel /> <span>Import Excel / CSV</span>
+              </button>
               <button 
                 type="button" 
                 onClick={() => setShowBillScanner(true)}
@@ -718,6 +750,25 @@ function PurchaseContent() {
           currencySymbol={currencySymbol}
           onApplyToPo={handleApplyScannedBill}
           onDirectCompleted={handleDirectCompleted}
+          onProductsCreated={reloadProducts}
+          toast={toast}
+        />
+
+        {/* Excel / CSV Purchase Importer Modal */}
+        <PurchaseExcelImportModal
+          isOpen={showExcelImport}
+          onClose={() => setShowExcelImport(false)}
+          vendors={vendors}
+          warehouses={warehouses}
+          products={products}
+          history={history}
+          paymentTypes={paymentTypes}
+          currencySymbol={currencySymbol}
+          onApplyToPo={handleApplyScannedBill}
+          onBatchCompleted={handleExcelBatchCompleted}
+          onDone={handleDirectCompleted}
+          onProductsCreated={reloadProducts}
+          onVendorsCreated={reloadVendors}
           toast={toast}
         />
       </>
@@ -754,6 +805,7 @@ function PurchaseContent() {
           warehouseStock={warehouseStock}
           toast={toast}
           onOpenScanModal={() => setShowBillScanner(true)}
+          onOpenExcelImport={() => setShowExcelImport(true)}
         />
         {message && <Toast msg={message} type={msgType} onClose={() => setMessage(null)} />}
 
@@ -769,6 +821,24 @@ function PurchaseContent() {
           onApplyToPo={handleApplyScannedBill}
           onDirectCompleted={handleDirectCompleted}
           onProductsCreated={reloadProducts}
+          toast={toast}
+        />
+
+        {/* Excel / CSV Purchase Importer Modal */}
+        <PurchaseExcelImportModal
+          isOpen={showExcelImport}
+          onClose={() => setShowExcelImport(false)}
+          vendors={vendors}
+          warehouses={warehouses}
+          products={products}
+          history={history}
+          paymentTypes={paymentTypes}
+          currencySymbol={currencySymbol}
+          onApplyToPo={handleApplyScannedBill}
+          onBatchCompleted={handleExcelBatchCompleted}
+          onDone={handleDirectCompleted}
+          onProductsCreated={reloadProducts}
+          onVendorsCreated={reloadVendors}
           toast={toast}
         />
       </DashboardLayout>

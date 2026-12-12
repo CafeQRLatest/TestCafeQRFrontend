@@ -192,12 +192,14 @@ export function usePurchaseOrders() {
 
   const calcTotals = useCallback((lines) => {
     const totalAmount    = lines.reduce((s, l) => s + (parseFloat(l.quantity) || 0) * (parseFloat(l.unitPrice) || 0), 0);
+    const totalDiscountAmount = lines.reduce((s, l) => s + (parseFloat(l.discountAmount) || 0), 0);
     const totalTaxAmount = lines.reduce((s, l) => s + (parseFloat(l.taxAmount) || 0), 0);
     const grandTotal     = lines.reduce((s, l) => s + (parseFloat(l.lineTotal) || 0), 0);
     return {
-      totalAmount:    +totalAmount.toFixed(currencyDecimals),
-      totalTaxAmount: +totalTaxAmount.toFixed(currencyDecimals),
-      grandTotal:     +grandTotal.toFixed(currencyDecimals),
+      totalAmount:         +totalAmount.toFixed(currencyDecimals),
+      totalDiscountAmount: +totalDiscountAmount.toFixed(currencyDecimals),
+      totalTaxAmount:      +totalTaxAmount.toFixed(currencyDecimals),
+      grandTotal:          +grandTotal.toFixed(currencyDecimals),
     };
   }, [currencyDecimals]);
 
@@ -318,6 +320,26 @@ export function usePurchaseOrders() {
       }
     } catch { /* silent */ }
   }, [orgId]);
+
+  const reloadVendors = useCallback(async () => {
+    try {
+      const currentOrgId = orgId || (typeof window !== 'undefined' ? (require('js-cookie').default.get('orgId') || '') : '');
+      const isSuperAdmin = userRole === 'SUPER_ADMIN';
+      const params = currentOrgId ? { orgId: currentOrgId } : {};
+      const vR = await api.get('/api/v1/purchasing/vendors', { params });
+      if (vR.data?.success) {
+        const rawVendors = vR.data.data || [];
+        const filteredVendors = rawVendors.filter((v) => {
+          if (!currentOrgId || isSuperAdmin) return true;
+          const vOrg = String(v.organizationId || v.organization_id || v.orgId || v.org_id || '');
+          return !vOrg || String(vOrg) === String(currentOrgId);
+        });
+        setVendors(filteredVendors);
+        return filteredVendors;
+      }
+    } catch { /* silent */ }
+    return vendors;
+  }, [orgId, userRole, vendors]);
 
   useEffect(() => {
     if (view === 'history' && fromDate) fetchHistory();
@@ -488,6 +510,7 @@ export function usePurchaseOrders() {
         reference: po.reference || null,
         description: po.description || null,
         totalAmount: parseFloat(po.totalAmount) || 0,
+        totalDiscountAmount: parseFloat(po.totalDiscountAmount) || 0,
         totalTaxAmount: parseFloat(po.totalTaxAmount) || 0,
         grandTotal: parseFloat(po.grandTotal) || 0,
         lines: po.lines.map((l) => {
@@ -506,6 +529,7 @@ export function usePurchaseOrders() {
             taxAmount: parseFloat(l.taxAmount) || 0,
             discountAmount: parseFloat(l.discountAmount) || 0,
             lineTotal: parseFloat(l.lineTotal) || 0,
+            description: l.description || null,
           };
         }),
       };
@@ -751,6 +775,7 @@ export function usePurchaseOrders() {
     warehouseStock,
     fetchingStock,
     reloadProducts,
+    reloadVendors,
     STATUS_CFG
   };
 }

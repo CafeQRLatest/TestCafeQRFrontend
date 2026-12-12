@@ -7,7 +7,7 @@ import {
   FaFolderOpen, FaBoxOpen, FaCheckCircle, FaExclamationCircle,
   FaSave, FaClipboardList, FaArrowLeft, FaCalendarAlt,
   FaHashtag, FaTruck, FaTimesCircle, FaFileAlt, FaUserTie,
-  FaShoppingCart, FaChevronRight, FaCamera
+  FaShoppingCart, FaChevronRight, FaCamera, FaFileExcel
 } from 'react-icons/fa';
 import api from '../../utils/api';
 import VariantSelector from '../VariantSelector';
@@ -46,7 +46,8 @@ export default function PurchaseForm({
   styles,
   warehouseStock = {},
   toast,
-  onOpenScanModal
+  onOpenScanModal,
+  onOpenExcelImport
 }) {
   const currencyDecimals = useCurrencyDecimals();
   const searchRef = useRef(null);
@@ -283,7 +284,17 @@ export default function PurchaseForm({
                 <FaUserTie className={styles['card-icon']} style={{ color: '#ea580c' }} />
                 <span style={{ fontWeight: 800, fontSize: '15px', color: '#0f172a' }}>Supplier & Warehouse</span>
               </div>
-              <div className={styles['card-actions']} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <div className={styles['card-actions']} style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                {!isLocked && onOpenExcelImport && (
+                  <button
+                    type="button"
+                    className="btn-import-excel"
+                    onClick={onOpenExcelImport}
+                    title="Import purchase products or multi-invoice POs from Excel or CSV"
+                  >
+                    <FaFileExcel /> <span>Import Excel</span>
+                  </button>
+                )}
                 {!isLocked && onOpenScanModal && (
                   <button 
                     type="button" 
@@ -405,7 +416,17 @@ export default function PurchaseForm({
                   <div className={styles['card-sub']}>Search and add products to this purchase order</div>
                 </div>
               </div>
-              <div className={styles['card-actions']} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <div className={styles['card-actions']} style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                {!isLocked && onOpenExcelImport && (
+                  <button
+                    type="button"
+                    className="btn-import-excel"
+                    onClick={onOpenExcelImport}
+                    title="Import purchase products or multi-invoice POs from Excel or CSV"
+                  >
+                    <FaFileExcel /> <span>Import Excel</span>
+                  </button>
+                )}
                 {!isLocked && onOpenScanModal && (
                   <button 
                     type="button" 
@@ -850,6 +871,15 @@ export default function PurchaseForm({
                   {parseFloat(po.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: currencyDecimals })}
                 </span>
               </div>
+              {parseFloat(po.totalDiscountAmount) > 0 && (
+                <div className={styles['fin-row']}>
+                  <span>Discount</span>
+                  <span style={{ color: '#059669' }}>
+                    -{currencySymbol}
+                    {parseFloat(po.totalDiscountAmount).toLocaleString('en-IN', { minimumFractionDigits: currencyDecimals })}
+                  </span>
+                </div>
+              )}
               {parseFloat(po.totalTaxAmount) > 0 && (
                 <div className={`${styles['fin-row']} ${styles.tax}`}>
                   <span>Tax</span>
@@ -1103,8 +1133,27 @@ export default function PurchaseForm({
           box-shadow: 0 4px 14px rgba(234, 88, 12, 0.4);
           transform: translateY(-1px);
         }
-        .btn-scan-ai:active {
+        .btn-scan-ai:active, .btn-import-excel:active {
           transform: scale(0.97);
+        }
+        .btn-import-excel {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          background: linear-gradient(135deg, #059669 0%, #047857 100%);
+          color: #ffffff;
+          border: none;
+          padding: 6px 14px;
+          border-radius: 20px;
+          font-weight: 700;
+          font-size: 13px;
+          cursor: pointer;
+          box-shadow: 0 3px 10px rgba(5, 150, 105, 0.25);
+          transition: transform 0.15s, box-shadow 0.15s;
+        }
+        .btn-import-excel:hover {
+          box-shadow: 0 4px 14px rgba(5, 150, 105, 0.38);
+          transform: translateY(-1px);
         }
         .ai-tag {
           background: white;
