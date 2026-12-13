@@ -285,26 +285,6 @@ export default function PurchaseForm({
                 <span style={{ fontWeight: 800, fontSize: '15px', color: '#0f172a' }}>Supplier & Warehouse</span>
               </div>
               <div className={styles['card-actions']} style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                {!isLocked && onOpenExcelImport && (
-                  <button
-                    type="button"
-                    className="btn-import-excel"
-                    onClick={onOpenExcelImport}
-                    title="Import purchase products or multi-invoice POs from Excel or CSV"
-                  >
-                    <FaFileExcel /> <span>Import Excel</span>
-                  </button>
-                )}
-                {!isLocked && onOpenScanModal && (
-                  <button 
-                    type="button" 
-                    className="btn-scan-ai" 
-                    onClick={onOpenScanModal}
-                    title="Upload or take photo of supplier purchase bill"
-                  >
-                    <FaCamera /> <span>Scan Bill</span> <span className="ai-tag">AI</span>
-                  </button>
-                )}
                 {drafts.length > 0 && (
                   <button 
                     className={styles['btn-header-amber']} 

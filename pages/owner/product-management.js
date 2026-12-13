@@ -701,7 +701,7 @@ function ProductManagementContent() {
                    <button className="erp-btn primary" onClick={() => setShowExcelImport(true)}>
                      <FaFileExcel /> <span className="btn-label">Import from Excel</span>
                    </button>
-                   <button className="erp-btn primary" onClick={startNewProduct}><FaPlus /> <span className="btn-label">New Product</span></button>
+                   <button className="erp-btn primary" data-guide="new-product" onClick={startNewProduct}><FaPlus /> <span className="btn-label">New Product</span></button>
                  </>
                ) : activeTab === 'categories' ? (
                  <button className="erp-btn primary" onClick={() => setSelectedCategory({ name: '', description: '', isActive: true, sequenceNo: null })}><FaPlus /> New Category</button>

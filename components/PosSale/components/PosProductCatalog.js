@@ -565,7 +565,7 @@ export default function PosProductCatalog({
     <CatalogContainer $productListingOn={productListingOn}>
       {/* Search and Action Toolbar */}
       <HeaderToolbar>
-        <SearchWrapper>
+        <SearchWrapper data-guide="pos-search">
           <SearchIconBox $focused={isSearchFocused} $themeColor={theme?.main}>
             <FaSearch size={13} />
           </SearchIconBox>

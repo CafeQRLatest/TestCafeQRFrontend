@@ -558,7 +558,7 @@ export default function PosCartSidebar({
 
       {/* 2. Sleek Minimal Customer Details */}
       {customersEnabled && (
-        <CustomerBar>
+        <CustomerBar data-guide="pos-customer">
           {selectedCustomerId ? (
             <SelectedCustomerPill>
               <div className="meta">
@@ -717,6 +717,7 @@ export default function PosCartSidebar({
 
                   <PrimarySubmitBtn
                     type="button"
+                    data-guide="pos-submit"
                     disabled={cartItems.length === 0 || processing}
                     $themeColor={theme.main}
                     $themeDark={theme.dark}
@@ -833,6 +834,7 @@ export default function PosCartSidebar({
             {/* 6. Primary Action Button */}
             <PrimarySubmitBtn
               type="button"
+              data-guide="pos-submit"
               disabled={cartItems.length === 0 || processing}
               $themeColor={theme.main}
               $themeDark={theme.dark}

@@ -991,7 +991,7 @@ export default function SalesHistoryPage() {
             gap: 12
           }}>
             <div style={{ display: 'flex', flex: 1, justifyContent: 'center' }}>
-              <SegmentedWrapper style={{ margin: '0 auto' }}>
+              <SegmentedWrapper data-guide="orders-segments" style={{ margin: '0 auto' }}>
                 {config?.tableManagementEnabled !== false && (
                   <SegmentBtn
                     type="button"
@@ -1043,7 +1043,7 @@ export default function SalesHistoryPage() {
               </SegmentedWrapper>
             </div>
 
-            <HeaderModeSwitch style={{ flexShrink: 0 }}>
+            <HeaderModeSwitch data-guide="orders-view-toggle" style={{ flexShrink: 0 }}>
               <ModeToggleBtn
                 type="button"
                 $active={viewMode === 'table'}
@@ -1067,7 +1067,7 @@ export default function SalesHistoryPage() {
 
           {/* Filters Bar: When on Completed or Cancelled tab, shows date and terminal filters. On live tabs, shows search box */}
           <HistoryToolbar>
-            <HistFilterWrap>
+            <HistFilterWrap data-guide="orders-filters">
               {isHistoryTab && (
                 <>
                   <div className="hist-dates">
@@ -1456,7 +1456,7 @@ export default function SalesHistoryPage() {
               })}
             </HistBoardGrid>
           ) : (
-            <HistTableWrap>
+            <HistTableWrap data-guide="orders-table">
               <HistTable>
                 <thead>
                   <tr>
@@ -1531,7 +1531,7 @@ export default function SalesHistoryPage() {
                             {!isCancelled && (
                               <>
                                 {canPrintOrder !== false && (
-                                  <HistActionBtn type="button" onClick={() => handlePrintBill(order)} title="Print Bill">
+                                  <HistActionBtn type="button" data-guide="orders-print" onClick={() => handlePrintBill(order)} title="Print Bill">
                                     <FaPrint style={{ fontSize: 10, color: '#f97316' }} /> Print
                                   </HistActionBtn>
                                 )}
@@ -1560,6 +1560,7 @@ export default function SalesHistoryPage() {
                                   <HistActionBtn
                                     type="button"
                                     $tone="red"
+                                    data-guide="orders-cancel"
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       setCancelReason('');

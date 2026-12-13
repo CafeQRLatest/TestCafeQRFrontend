@@ -2014,7 +2014,7 @@ export default function OrdersPage() {
               )}
             </div>
 
-            <SegmentedWrapper>
+            <SegmentedWrapper data-guide="orders-segments">
               {kitchenEnabled && config?.tableManagementEnabled !== false && (
                 <SegmentBtn $active={activeSegment === 'table'} $accent="#16a34a" onClick={() => setActiveSegment('table')}>
                   <FaUtensils /> Table <span className="badge">{tableOrders.length}</span>
@@ -2035,9 +2035,9 @@ export default function OrdersPage() {
               </SegmentBtn>
             </SegmentedWrapper>
 
-            <HeaderModeSwitch>
-              <ModeToggleBtn 
-                $active={ordersViewMode === 'standard'} 
+            <HeaderModeSwitch data-guide="orders-view-toggle">
+              <ModeToggleBtn
+                $active={ordersViewMode === 'standard'}
                 onClick={() => handleToggleViewMode('standard')}
                 title="Standard View"
               >
@@ -2054,6 +2054,7 @@ export default function OrdersPage() {
 
             <button
               type="button"
+              data-guide="orders-new"
               onClick={() => router.push('/owner/sales')}
               style={{
                 height: 36, padding: '0 18px', borderRadius: 10, border: 'none',
@@ -2166,7 +2167,7 @@ export default function OrdersPage() {
           {activeSegment === 'completed' && (
             <HistoryShell>
               <HistoryToolbar>
-                <HistFilterWrap>
+                <HistFilterWrap data-guide="orders-filters">
                   <div className="hist-dates">
                     <PremiumDateTimePicker
                       value={historyFilters.from}
@@ -2253,7 +2254,7 @@ export default function OrdersPage() {
                   renderKdsCardGrid(historyDisplayOrders)
                 ) : (
                   <>
-                  <HistTableWrap>
+                  <HistTableWrap data-guide="orders-table">
                     <HistTable>
                       <thead>
                         <tr>

@@ -370,7 +370,7 @@ export default function PosCounterHeader({
 
         {/* 2. Kitchen | Settle Mode Switch */}
         {showKitchenToggle && (
-          <ModeSwitch>
+          <ModeSwitch data-guide="pos-mode">
             <ModeBtn
               $active={activeOrderMode === 'kitchen'}
               $variant="kitchen"
