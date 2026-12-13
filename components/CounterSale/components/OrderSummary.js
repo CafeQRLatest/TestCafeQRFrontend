@@ -13,12 +13,12 @@ export default function OrderSummary({
     <>
       <S.CsSummaryRow>
         <span>Gross Total</span>
-        <span>{sym}{totals.line_subtotal.toFixed(currencyDecimalPlaces)}</span>
+        <span>{sym}{(totals.gross_entered_amount ?? totals.line_subtotal).toFixed(currencyDecimalPlaces)}</span>
       </S.CsSummaryRow>
       {totals.discount_amount > 0 && (
         <S.CsSummaryRow style={{ color: '#dc2626' }}>
           <span>Discount</span>
-          <span>-{sym}{totals.discount_amount.toFixed(currencyDecimalPlaces)}</span>
+          <span>-{sym}{(totals.discount_entered_amount ?? totals.discount_amount).toFixed(currencyDecimalPlaces)}</span>
         </S.CsSummaryRow>
       )}
       {config?.taxEnabled && (

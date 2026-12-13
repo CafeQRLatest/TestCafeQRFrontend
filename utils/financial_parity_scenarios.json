@@ -76,7 +76,7 @@
   },
   {
     "id": "TC-03",
-    "description": "Exclusive items, flat amount order discount",
+    "description": "Exclusive items, flat amount order discount (pre-tax)",
     "profile": {
       "tax_enabled": true,
       "default_tax_rate": 18,
@@ -98,16 +98,16 @@
     },
     "expected": {
       "gross_amount": 236,
-      "taxable_amount": 183.05,
-      "total_tax": 32.95,
-      "grand_total": 216,
+      "taxable_amount": 180,
+      "total_tax": 32.4,
+      "grand_total": 212.4,
       "round_off_amount": 0,
-      "order_discount_percent": 8.474576,
+      "order_discount_percent": 10,
       "items": [
         {
-          "line_total": 216,
-          "taxable_amount": 183.05,
-          "tax_amount": 32.95
+          "line_total": 212.4,
+          "taxable_amount": 180,
+          "tax_amount": 32.4
         }
       ]
     }
@@ -181,21 +181,21 @@
     },
     "expected": {
       "gross_amount": 236,
-      "taxable_amount": 183.06,
-      "total_tax": 32.94,
-      "grand_total": 216,
+      "taxable_amount": 181.65,
+      "total_tax": 32.7,
+      "grand_total": 214.35,
       "round_off_amount": 0,
-      "order_discount_percent": 8.474576,
+      "order_discount_percent": 9.173729,
       "items": [
         {
-          "line_total": 108,
-          "taxable_amount": 91.53,
-          "tax_amount": 16.47
+          "line_total": 107.18,
+          "taxable_amount": 90.83,
+          "tax_amount": 16.35
         },
         {
-          "line_total": 108,
-          "taxable_amount": 91.53,
-          "tax_amount": 16.47
+          "line_total": 107.17,
+          "taxable_amount": 90.82,
+          "tax_amount": 16.35
         }
       ]
     }
@@ -275,16 +275,16 @@
     },
     "expected": {
       "gross_amount": 118,
-      "taxable_amount": 83.9,
-      "total_tax": 15.1,
-      "grand_total": 99,
+      "taxable_amount": 81,
+      "total_tax": 14.58,
+      "grand_total": 95.58,
       "round_off_amount": 0,
-      "order_discount_percent": 8.333333,
+      "order_discount_percent": 10,
       "items": [
         {
-          "line_total": 99,
-          "taxable_amount": 83.9,
-          "tax_amount": 15.1
+          "line_total": 95.58,
+          "taxable_amount": 81,
+          "tax_amount": 14.58
         }
       ]
     }
@@ -781,25 +781,25 @@
     },
     "expected": {
       "gross_amount": 436,
-      "taxable_amount": 363.61,
-      "total_tax": 42.39,
-      "grand_total": 406,
+      "taxable_amount": 362.45,
+      "total_tax": 42.26,
+      "grand_total": 404.71,
       "round_off_amount": 0,
       "items": [
         {
-          "line_total": 109.88,
-          "taxable_amount": 93.12,
-          "tax_amount": 16.76
+          "line_total": 109.53,
+          "taxable_amount": 92.82,
+          "tax_amount": 16.71
         },
         {
-          "line_total": 109.88,
-          "taxable_amount": 93.12,
-          "tax_amount": 16.76
+          "line_total": 109.53,
+          "taxable_amount": 92.82,
+          "tax_amount": 16.71
         },
         {
-          "line_total": 186.24,
-          "taxable_amount": 177.37,
-          "tax_amount": 8.87
+          "line_total": 185.65,
+          "taxable_amount": 176.81,
+          "tax_amount": 8.84
         }
       ]
     }
@@ -1134,25 +1134,25 @@
     },
     "expected": {
       "gross_amount": 354,
-      "taxable_amount": 291.53,
-      "total_tax": 52.47,
-      "grand_total": 344,
+      "taxable_amount": 290,
+      "total_tax": 52.2,
+      "grand_total": 342.2,
       "round_off_amount": 0,
       "items": [
         {
-          "line_total": 114.67,
-          "taxable_amount": 97.18,
-          "tax_amount": 17.49
+          "line_total": 114.07,
+          "taxable_amount": 96.67,
+          "tax_amount": 17.4
         },
         {
-          "line_total": 114.67,
-          "taxable_amount": 97.18,
-          "tax_amount": 17.49
+          "line_total": 114.07,
+          "taxable_amount": 96.67,
+          "tax_amount": 17.4
         },
         {
-          "line_total": 114.66,
-          "taxable_amount": 97.17,
-          "tax_amount": 17.49
+          "line_total": 114.06,
+          "taxable_amount": 96.66,
+          "tax_amount": 17.4
         }
       ]
     }
@@ -1304,7 +1304,7 @@
   },
   {
     "id": "TC-34",
-    "description": "Order discount amount equal to eligible face sum (free order)",
+    "description": "Order discount amount equal to eligible ex-tax base (free order)",
     "profile": {
       "tax_enabled": true,
       "prices_include_tax": false,
@@ -1321,7 +1321,7 @@
     ],
     "orderDiscount": {
       "type": "AMOUNT",
-      "value": 118
+      "value": 100
     },
     "expected": {
       "gross_amount": 118,
@@ -1526,7 +1526,7 @@
   },
   {
     "id": "TC-43",
-    "description": "Normal exclusive 18%, order AMOUNT 10 — total must equal 118 - 10 (no 1-cent drift)",
+    "description": "Exclusive 18%, order AMOUNT 10 is pre-tax: 100 - 10 = 90, +18% = 106.20",
     "profile": {
       "tax_enabled": true,
       "default_tax_rate": 18,
@@ -1548,22 +1548,22 @@
     },
     "expected": {
       "gross_amount": 118,
-      "taxable_amount": 91.53,
-      "total_tax": 16.47,
-      "grand_total": 108,
+      "taxable_amount": 90,
+      "total_tax": 16.2,
+      "grand_total": 106.2,
       "round_off_amount": 0,
       "items": [
         {
-          "line_total": 108,
-          "taxable_amount": 91.53,
-          "tax_amount": 16.47
+          "line_total": 106.2,
+          "taxable_amount": 90,
+          "tax_amount": 16.2
         }
       ]
     }
   },
   {
     "id": "TC-44",
-    "description": "Normal exclusive 18%, line AMOUNT 10 — total must equal 118 - 10 (no 1-cent drift)",
+    "description": "Exclusive 18%, line AMOUNT 10 is pre-tax: 100 - 10 = 90, +18% = 106.20",
     "profile": {
       "tax_enabled": true,
       "default_tax_rate": 18,
@@ -1589,15 +1589,15 @@
     },
     "expected": {
       "gross_amount": 118,
-      "taxable_amount": 91.53,
-      "total_tax": 16.47,
-      "grand_total": 108,
+      "taxable_amount": 90,
+      "total_tax": 16.2,
+      "grand_total": 106.2,
       "round_off_amount": 0,
       "items": [
         {
-          "line_total": 108,
-          "taxable_amount": 91.53,
-          "tax_amount": 16.47
+          "line_total": 106.2,
+          "taxable_amount": 90,
+          "tax_amount": 16.2
         }
       ]
     }
@@ -1685,20 +1685,20 @@
     },
     "expected": {
       "gross_amount": 177,
-      "taxable_amount": 137.28,
-      "total_tax": 24.72,
-      "grand_total": 162,
+      "taxable_amount": 135.58,
+      "total_tax": 24.41,
+      "grand_total": 159.99,
       "round_off_amount": 0,
       "items": [
         {
-          "line_total": 106.43,
-          "taxable_amount": 90.19,
-          "tax_amount": 16.24
+          "line_total": 104.82,
+          "taxable_amount": 88.83,
+          "tax_amount": 15.99
         },
         {
-          "line_total": 55.57,
-          "taxable_amount": 47.09,
-          "tax_amount": 8.48
+          "line_total": 55.17,
+          "taxable_amount": 46.75,
+          "tax_amount": 8.42
         }
       ]
     }
@@ -1736,6 +1736,317 @@
           "line_total": 155.37,
           "taxable_amount": 138.72,
           "tax_amount": 16.65
+        }
+      ]
+    }
+  },
+  {
+    "id": "TC-M1",
+    "description": "Setting INCLUSIVE, normal item 105 @5%, order AMOUNT 10 (off the price, tax backed out)",
+    "profile": {
+      "tax_enabled": true,
+      "default_tax_rate": 5,
+      "prices_include_tax": true,
+      "currencyDecimalPlaces": 2
+    },
+    "items": [
+      {
+        "price": 105,
+        "quantity": 1,
+        "tax_rate": 5,
+        "is_packaged": false
+      }
+    ],
+    "orderDiscount": {
+      "type": "AMOUNT",
+      "value": 10
+    },
+    "expected": {
+      "gross_amount": 105,
+      "taxable_amount": 90.48,
+      "total_tax": 4.52,
+      "grand_total": 95,
+      "round_off_amount": 0,
+      "items": [
+        {
+          "line_total": 95,
+          "taxable_amount": 90.48,
+          "tax_amount": 4.52
+        }
+      ]
+    }
+  },
+  {
+    "id": "TC-M2",
+    "description": "Setting EXCLUSIVE, packaged item 105 @5% is always INCLUSIVE, order AMOUNT 10",
+    "profile": {
+      "tax_enabled": true,
+      "default_tax_rate": 5,
+      "prices_include_tax": false,
+      "currencyDecimalPlaces": 2
+    },
+    "items": [
+      {
+        "price": 105,
+        "quantity": 1,
+        "tax_rate": 5,
+        "is_packaged": true
+      }
+    ],
+    "orderDiscount": {
+      "type": "AMOUNT",
+      "value": 10
+    },
+    "expected": {
+      "gross_amount": 105,
+      "taxable_amount": 90.48,
+      "total_tax": 4.52,
+      "grand_total": 95,
+      "round_off_amount": 0,
+      "items": [
+        {
+          "line_total": 95,
+          "taxable_amount": 90.48,
+          "tax_amount": 4.52
+        }
+      ]
+    }
+  },
+  {
+    "id": "TC-M3",
+    "description": "Setting EXCLUSIVE, normal 100 @5%, order PERCENT 10",
+    "profile": {
+      "tax_enabled": true,
+      "default_tax_rate": 5,
+      "prices_include_tax": false,
+      "currencyDecimalPlaces": 2
+    },
+    "items": [
+      {
+        "price": 100,
+        "quantity": 1,
+        "tax_rate": 5,
+        "is_packaged": false
+      }
+    ],
+    "orderDiscount": {
+      "type": "PERCENT",
+      "value": 10
+    },
+    "expected": {
+      "gross_amount": 105,
+      "taxable_amount": 90,
+      "total_tax": 4.5,
+      "grand_total": 94.5,
+      "round_off_amount": 0,
+      "items": [
+        {
+          "line_total": 94.5,
+          "taxable_amount": 90,
+          "tax_amount": 4.5
+        }
+      ]
+    }
+  },
+  {
+    "id": "TC-M4",
+    "description": "Setting INCLUSIVE, normal 105 @5%, order PERCENT 10",
+    "profile": {
+      "tax_enabled": true,
+      "default_tax_rate": 5,
+      "prices_include_tax": true,
+      "currencyDecimalPlaces": 2
+    },
+    "items": [
+      {
+        "price": 105,
+        "quantity": 1,
+        "tax_rate": 5,
+        "is_packaged": false
+      }
+    ],
+    "orderDiscount": {
+      "type": "PERCENT",
+      "value": 10
+    },
+    "expected": {
+      "gross_amount": 105,
+      "taxable_amount": 90,
+      "total_tax": 4.5,
+      "grand_total": 94.5,
+      "round_off_amount": 0,
+      "items": [
+        {
+          "line_total": 94.5,
+          "taxable_amount": 90,
+          "tax_amount": 4.5
+        }
+      ]
+    }
+  },
+  {
+    "id": "TC-M5",
+    "description": "Setting EXCLUSIVE, normal 100 @5%, line PERCENT 10",
+    "profile": {
+      "tax_enabled": true,
+      "default_tax_rate": 5,
+      "prices_include_tax": false,
+      "currencyDecimalPlaces": 2
+    },
+    "items": [
+      {
+        "price": 100,
+        "quantity": 1,
+        "tax_rate": 5,
+        "is_packaged": false,
+        "discount_percent": 10
+      }
+    ],
+    "orderDiscount": {
+      "type": "AMOUNT",
+      "value": 0
+    },
+    "expected": {
+      "gross_amount": 105,
+      "taxable_amount": 90,
+      "total_tax": 4.5,
+      "grand_total": 94.5,
+      "round_off_amount": 0,
+      "items": [
+        {
+          "line_total": 94.5,
+          "taxable_amount": 90,
+          "tax_amount": 4.5
+        }
+      ]
+    }
+  },
+  {
+    "id": "TC-M6",
+    "description": "Mixed: normal 100 @5% (exclusive) + packaged 1000 @9% (inclusive), order PERCENT 10",
+    "profile": {
+      "tax_enabled": true,
+      "default_tax_rate": 5,
+      "prices_include_tax": false,
+      "currencyDecimalPlaces": 2
+    },
+    "items": [
+      {
+        "price": 100,
+        "quantity": 1,
+        "tax_rate": 5,
+        "is_packaged": false
+      },
+      {
+        "price": 1000,
+        "quantity": 1,
+        "tax_rate": 9,
+        "is_packaged": true
+      }
+    ],
+    "orderDiscount": {
+      "type": "PERCENT",
+      "value": 10
+    },
+    "expected": {
+      "gross_amount": 1105,
+      "taxable_amount": 915.69,
+      "total_tax": 78.81,
+      "grand_total": 994.5,
+      "round_off_amount": 0,
+      "items": [
+        {
+          "line_total": 94.5,
+          "taxable_amount": 90,
+          "tax_amount": 4.5
+        },
+        {
+          "line_total": 900,
+          "taxable_amount": 825.69,
+          "tax_amount": 74.31
+        }
+      ]
+    }
+  },
+  {
+    "id": "TC-M7",
+    "description": "Mixed: normal 100 @5% (exclusive) + packaged 1000 @9% (inclusive), order AMOUNT 10",
+    "profile": {
+      "tax_enabled": true,
+      "default_tax_rate": 5,
+      "prices_include_tax": false,
+      "currencyDecimalPlaces": 2
+    },
+    "items": [
+      {
+        "price": 100,
+        "quantity": 1,
+        "tax_rate": 5,
+        "is_packaged": false
+      },
+      {
+        "price": 1000,
+        "quantity": 1,
+        "tax_rate": 9,
+        "is_packaged": true
+      }
+    ],
+    "orderDiscount": {
+      "type": "AMOUNT",
+      "value": 10
+    },
+    "expected": {
+      "gross_amount": 1105,
+      "taxable_amount": 1008.18,
+      "total_tax": 86.77,
+      "grand_total": 1094.95,
+      "round_off_amount": 0,
+      "items": [
+        {
+          "line_total": 104.04,
+          "taxable_amount": 99.09,
+          "tax_amount": 4.95
+        },
+        {
+          "line_total": 990.91,
+          "taxable_amount": 909.09,
+          "tax_amount": 81.82
+        }
+      ]
+    }
+  },
+  {
+    "id": "TC-M8",
+    "description": "Setting EXCLUSIVE, qty 3 x 33.33 @5%, order AMOUNT 9.99 (pre-tax): 99.99 - 9.99 = 90.00",
+    "profile": {
+      "tax_enabled": true,
+      "default_tax_rate": 5,
+      "prices_include_tax": false,
+      "currencyDecimalPlaces": 2
+    },
+    "items": [
+      {
+        "price": 33.33,
+        "quantity": 3,
+        "tax_rate": 5,
+        "is_packaged": false
+      }
+    ],
+    "orderDiscount": {
+      "type": "AMOUNT",
+      "value": 9.99
+    },
+    "expected": {
+      "gross_amount": 104.99,
+      "taxable_amount": 90,
+      "total_tax": 4.5,
+      "grand_total": 94.5,
+      "round_off_amount": 0,
+      "items": [
+        {
+          "line_total": 94.5,
+          "taxable_amount": 90,
+          "tax_amount": 4.5
         }
       ]
     }

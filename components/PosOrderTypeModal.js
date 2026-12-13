@@ -1712,16 +1712,14 @@ export default function PosOrderTypeModal({
     if (!paymentOrder) return;
     setActionBusy('settle');
     try {
-      let settleId = paymentOrder.id;
-      if (settlementPayload?.updatedOrder) {
-        const orderPayload = {
-          ...settlementPayload.updatedOrder,
-          paymentStatus: 'PENDING'
-        };
-        const putRes = await api.patch(`/api/v1/orders/${paymentOrder.id}`, orderPayload);
-        const newId = putRes?.data?.data?.id;
-        if (newId) settleId = newId;
-      }
+      // The order edit is sent together with the payment (revise-and-settle) so both are saved in one
+      // transaction: a failed payment no longer leaves the edit saved without a payment.
+      const editPayload = settlementPayload?.updatedOrder ? {
+        ...settlementPayload.updatedOrder,
+        paymentStatus: 'PENDING',
+        // The edit itself is stock-checked, so the Proceed confirmation must reach it too.
+        ...(settlementPayload?.confirmStockWarning ? { confirmStockWarning: true } : {}),
+      } : null;
 
       const effectiveOrder = {
         ...paymentOrder,
@@ -1741,8 +1739,9 @@ export default function PosOrderTypeModal({
         grandTotal: settlementPayload?.amountPaid ?? paymentOrder?.grandTotal
       };
 
+      const { updatedOrder: _updatedOrder, ...settlementFields } = settlementPayload || {};
       const payloadToSend = {
-        ...settlementPayload,
+        ...settlementFields,
         ...(settlementPayload?.paymentMethod === 'CREDIT' ? { roundOffAmount: 0 } : {}),
         skipAutoPrintKinds: [...(settlementPayload.skipAutoPrintKinds || []), 'bill'],
         // POS sends the WhatsApp bill with the invoice PDF itself when it knows the phone
@@ -1753,11 +1752,16 @@ export default function PosOrderTypeModal({
         ...(effectiveOrder.customerPhone ? { customerPhone: effectiveOrder.customerPhone } : {}),
       };
 
-      const url = payloadToSend.paymentMethod === 'CREDIT'
-        ? `/api/v1/orders/${settleId}/complete-credit`
-        : `/api/v1/orders/${settleId}/settle`;
+      const isCreditCompletion = payloadToSend.paymentMethod === 'CREDIT';
+      const url = editPayload
+        ? `/api/v1/orders/${paymentOrder.id}/revise-and-settle`
+        : (isCreditCompletion
+          ? `/api/v1/orders/${paymentOrder.id}/complete-credit`
+          : `/api/v1/orders/${paymentOrder.id}/settle`);
 
-      const res = await api.post(url, payloadToSend);
+      const res = await api.post(url, editPayload
+        ? { order: editPayload, ...(isCreditCompletion ? { credit: payloadToSend } : { settle: payloadToSend }) }
+        : payloadToSend);
       const settledOrder = res?.data?.data || paymentOrder;
       // Cash drawer: kick after settling an existing kitchen/table order (config + role + tender rules; never throws).
       autoOpenCashDrawerAfterSettle({
@@ -1832,6 +1836,7 @@ export default function PosOrderTypeModal({
           title: '⚠️ Stock Shortage Warning',
           message: `${formattedMsg || 'One or more items have insufficient stock.'}\n\nDo you want to continue and settle the payment anyway?`,
           onConfirm: () => {
+            // Nothing was saved (edit and payment are one transaction), so simply resend with the confirmation.
             handleConfirmPayment({ ...settlementPayload, confirmStockWarning: true });
           },
           onCancel: () => {

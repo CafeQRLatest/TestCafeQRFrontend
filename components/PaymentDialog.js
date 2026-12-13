@@ -501,6 +501,27 @@ export default function PaymentDialog({
     }
   }, [selectOptions, paymentMethod]);
 
+  // When an already-paid or credit order is edited, start from the method it was paid with
+  // instead of always defaulting to Cash (an untouched edit otherwise re-saved ONLINE/credit as CASH).
+  // Applied once per order when the payment types have loaded; MIXED is left alone (no split amounts).
+  const prefilledOrderIdRef = useRef(null);
+  useEffect(() => {
+    const orderKey = order?.id || order?.orderNo || null;
+    if (!orderKey || prefilledOrderIdRef.current === orderKey || paymentTypes.length === 0) return;
+    prefilledOrderIdRef.current = orderKey;
+    const isCreditOrder = Boolean(order?.isCredit ?? order?.is_credit);
+    // reference holds the settled method on full order objects; list summaries only carry paymentMethod
+    // (the latest payment row's method).
+    const previous = String(order?.reference || order?.paymentMethod || order?.payment_method || '').trim().toUpperCase();
+    const match = isCreditOrder
+      ? selectOptions.find(o => o.paymentType === 'CREDIT')
+      : (previous && previous !== 'MIXED' ? selectOptions.find(o => o.value === previous) : null);
+    if (match) setPaymentMethod(match.value);
+    // Keep the credit customer too; the initial state can be set before this order arrived.
+    const existingCreditCustomerId = order?.creditCustomerId || order?.credit_customer_id;
+    if (isCreditOrder && existingCreditCustomerId) setCreditCustomerId(existingCreditCustomerId);
+  }, [order?.id, order?.orderNo, order?.isCredit, order?.is_credit, order?.reference, order?.paymentMethod, order?.payment_method, order?.creditCustomerId, order?.credit_customer_id, paymentTypes.length, selectOptions]);
+
   const DISCOUNT_UNIT_STORAGE_KEY = 'pos_discount_unit_pref';
 
   const getSavedDiscountUnit = () => {
@@ -734,6 +755,9 @@ export default function PaymentDialog({
     return {
       grossTotal: calculated.gross_face_total,
       discount: calculated.discount_amount,
+      // Display-only, as entered (pre-tax for EXCLUSIVE lines, MRP for INCLUSIVE lines)
+      grossEntered: calculated.gross_entered_amount,
+      discountEntered: calculated.discount_entered_amount,
       taxable: calculated.taxable_amount,
       tax: calculated.total_tax,
       basePayable: calculated.total_inc_tax,
@@ -746,6 +770,8 @@ export default function PaymentDialog({
   const activeBasePayable = totals ? totals.basePayable : baseTotal;
   const gross = totals ? totals.grossTotal : baseTotal;
   const disc = totals ? totals.discount : Number(order?.totalDiscountAmount ?? 0);
+  const grossDisplay = totals?.grossEntered ?? gross;
+  const discDisplay = totals?.discountEntered ?? disc;
   const tax = totals ? totals.tax : Number(order?.totalTaxAmount ?? 0);
   const taxableSubtotal = totals ? totals.taxable : Math.max(0, gross - disc - tax);
   const taxLabel = config?.pricesIncludeTax ? 'Tax (Incl.)' : 'Tax (Excl.)';
@@ -1087,7 +1113,9 @@ export default function PaymentDialog({
         invalidateCustomerLoyalty(activeCustomerId);
       }
       onConfirm?.({
-        paymentMethod,
+        // Credit options are named per client ("Credit", "Credit Ledger", …) but hosts and the backend
+        // route on the literal 'CREDIT' (→ /complete-credit). Any other name went to /settle with 0 paid.
+        paymentMethod: 'CREDIT',
         creditCustomerId,
         amountPaid: 0,
         discountAmount: Number(disc.toFixed(dp)),
@@ -1183,11 +1211,11 @@ export default function PaymentDialog({
                 <>
                   <Row>
                     <span>Gross Total</span>
-                    <strong>{money(gross)}</strong>
+                    <strong>{money(grossDisplay)}</strong>
                   </Row>
                   <Row style={{ color: '#dc2626' }}>
                     <span style={{ color: '#dc2626', fontWeight: 600 }}>Discount</span>
-                    <strong style={{ color: '#dc2626', fontWeight: 700 }}>-{money(disc)}</strong>
+                    <strong style={{ color: '#dc2626', fontWeight: 700 }}>-{money(discDisplay)}</strong>
                   </Row>
                 </>
               )}
@@ -1255,7 +1283,7 @@ export default function PaymentDialog({
                 onClick={() => setShowDiscountModal(true)}
               >
                 <FaTag size={11} style={{ color: disc > 0 ? (theme.name === 'green' ? '#059669' : '#ea580c') : '#94a3b8' }} />
-                <span>{disc > 0 ? `Discount Applied: -${money(disc)} (Edit)` : 'Apply Discount'}</span>
+                <span>{disc > 0 ? `Discount Applied: -${money(discDisplay)} (Edit)` : 'Apply Discount'}</span>
               </DiscountBtn>
             )}
 

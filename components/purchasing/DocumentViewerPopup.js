@@ -4,6 +4,7 @@ import CafeQRPopup from '../CafeQRPopup';
 import api from '../../utils/api';
 import { calculateOrderTotals } from '../../utils/orderCalculations';
 import { computePurchaseOrderTotals, isPurchaseDocument } from '../../utils/purchaseOrderTotals';
+import { enteredDiscountRatio, enteredGrossFromLines } from '../../utils/enteredAmounts';
 import { FaUser, FaPhoneAlt, FaEnvelope, FaMapMarkerAlt, FaStickyNote, FaTruck, FaDownload, FaExclamationCircle } from 'react-icons/fa';
 import { downloadInvoicePdf } from '../../utils/invoicePdf';
 import { useAuth } from '../../context/AuthContext';
@@ -628,6 +629,16 @@ export default function DocumentViewerPopup({
 
     return { subtotal, tax: effTax, discount: discountTotal, grandTotal: Math.max(0, grandTotal), gross: dbGrossAmount, roundOff: dbRoundOff };
   }, [currentOrder, docType, invoiceData, activeLines, currencyDecimals]);
+
+  // Sales documents: show Gross and Discount as entered (EXCLUSIVE lines pre-tax, MRP lines in MRP).
+  // Saved totals are unchanged; purchase documents are left exactly as they were.
+  const isSalesDocDisplay = !!currentOrder && !isPurchaseDocument(currentOrder);
+  const grossDisplay = isSalesDocDisplay
+    ? (enteredGrossFromLines(activeLines) ?? calculated.gross)
+    : calculated.gross;
+  const discountDisplay = isSalesDocDisplay
+    ? Number(calculated.discount || 0) * enteredDiscountRatio(activeLines)
+    : calculated.discount;
 
   const primaryCustomer = React.useMemo(() => {
     if (!currentOrder) return null;
@@ -1717,6 +1728,8 @@ export default function DocumentViewerPopup({
                       // Ex-tax discount base = face discount / (1 + taxRate)
                       const faceDisc = parseFloat(l.discountAmount || l.discount_amount || 0);
                       const displayDisc = taxRate > 0 ? faceDisc / (1 + taxRate / 100) : faceDisc;
+                      // Sales documents show an EXCLUSIVE line's discount as entered (pre-tax), matching the totals below.
+                      const shownDisc = (isSalesDocDisplay && isExclusive) ? displayDisc : faceDisc;
 
                       const rawTaxable = l.taxableAmount ?? l.taxable_amount;
                       const calculatedTaxable = isInclusive 
@@ -1836,10 +1849,10 @@ export default function DocumentViewerPopup({
                             </td>
                           )}
                           <td className="col-disc">
-                            {faceDisc > 0.005 ? (
+                            {shownDisc > 0.005 ? (
                               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-                                <span className="dv-disc">−{currencySymbol}{fmt(faceDisc)}</span>
-                                {isExclusive && Math.abs(displayDisc - faceDisc) > 0.005 && (
+                                <span className="dv-disc">−{currencySymbol}{fmt(shownDisc)}</span>
+                                {!isSalesDocDisplay && isExclusive && Math.abs(displayDisc - faceDisc) > 0.005 && (
                                   <span style={{ fontSize: '10px', color: '#94a3b8' }}>(ex-tax: −{currencySymbol}{fmt(displayDisc)})</span>
                                 )}
                               </div>
@@ -1882,13 +1895,13 @@ export default function DocumentViewerPopup({
           {/* Totals column */}
           <div className="dv-totals">
 
-            {parseFloat(calculated.gross || 0) > 0 && (
-              <div className="dv-trow dv-trow-muted"><span>Gross Total</span><span>{currencySymbol}{fmt(calculated.gross)}</span></div>
+            {parseFloat(grossDisplay || 0) > 0 && (
+              <div className="dv-trow dv-trow-muted"><span>Gross Total</span><span>{currencySymbol}{fmt(grossDisplay)}</span></div>
             )}
             {parseFloat(calculated.discount || 0) > 0 && (
               <div className="dv-trow dv-trow-disc">
                 <span>Discount</span>
-                <span>−{currencySymbol}{fmt(calculated.discount)}</span>
+                <span>−{currencySymbol}{fmt(discountDisplay)}</span>
               </div>
             )}
             <div className="dv-trow"><span>Subtotal</span><span>{currencySymbol}{fmt(calculated.subtotal)}</span></div>

@@ -719,8 +719,20 @@ export default function SalesHistoryPage() {
         return false;
       })();
 
+      // The history row does not carry how the order was paid (paymentMethod comes back null and
+      // reference is absent), so the payment dialog defaulted to Cash and an untouched edit re-saved
+      // ONLINE / credit orders as CASH. Load the full order to pass its payment details along.
+      const fullOrder = await fetchLiveOrderState(api, editingOrder.id);
+      const paidWith = fullOrder ? {
+        paymentMethod: fullOrder.paymentMethod ?? editingOrder.paymentMethod,
+        reference: fullOrder.reference ?? editingOrder.reference,
+        isCredit: fullOrder.isCredit ?? editingOrder.isCredit,
+        creditCustomerId: fullOrder.creditCustomerId ?? editingOrder.creditCustomerId,
+      } : {};
+
       setPaymentOrder({
         ...editingOrder,
+        ...paidWith,
         lines: updatedOrderData.lines,
         totalAmount: updatedOrderData.totalAmount,
         totalTaxAmount: updatedOrderData.totalTaxAmount,
@@ -803,27 +815,29 @@ export default function SalesHistoryPage() {
       const localKotPrint = isKitchenModuleEnabled(config || getCachedConfig()) && (typeof localPrintWillHandleKind === 'function' ? localPrintWillHandleKind('kot') : true);
       const localBillPrint = typeof localPrintWillHandleKind === 'function' ? localPrintWillHandleKind('bill') : true;
 
-      let settleId = paymentOrder.id;
       const liveOrder = isCompletedOrder(paymentOrder) ? await fetchLiveOrderState(api, paymentOrder.id) : null;
       const linesChanged = Boolean(paymentOrder?.isCompletedEdit) || completedOrderPaymentChanged(mergeLiveOrderState(paymentOrder, liveOrder), payload);
+      const isCreditCompletion = payload?.paymentMethod === 'CREDIT';
 
-      if (payload?.updatedOrder && linesChanged) {
-        const putRes = await api.patch(`/api/v1/orders/${paymentOrder.id}`, {
-          ...payload.updatedOrder,
-          paymentStatus: 'PENDING',
-          skipAutoPrintKinds: Array.from(new Set([
-            ...(payload.updatedOrder?.skipAutoPrintKinds || []),
-            ...(localBillPrint ? ['BILL'] : []),
-            ...(localKotPrint ? ['KOT'] : []),
-          ]))
-        });
-        const newId = putRes?.data?.data?.id;
-        if (newId) settleId = newId;
-      }
+      // The edit is sent together with the payment (revise-and-settle) so both are saved in one
+      // transaction: a failed payment no longer leaves the edited order COMPLETED but unpaid.
+      const editPayload = payload?.updatedOrder && linesChanged ? {
+        ...payload.updatedOrder,
+        paymentStatus: 'PENDING',
+        // The edit itself is stock-checked, so the Proceed confirmation must reach it too.
+        ...(payload?.confirmStockWarning ? { confirmStockWarning: true } : {}),
+        skipAutoPrintKinds: Array.from(new Set([
+          ...(payload.updatedOrder?.skipAutoPrintKinds || []),
+          ...(localBillPrint ? ['BILL'] : []),
+          ...(localKotPrint ? ['KOT'] : []),
+        ]))
+      } : null;
 
-      const endpoint = payload?.paymentMethod === 'CREDIT'
-        ? `/api/v1/orders/${settleId}/complete-credit`
-        : `/api/v1/orders/${settleId}/settle`;
+      const endpoint = editPayload
+        ? `/api/v1/orders/${paymentOrder.id}/revise-and-settle`
+        : (isCreditCompletion
+          ? `/api/v1/orders/${paymentOrder.id}/complete-credit`
+          : `/api/v1/orders/${paymentOrder.id}/settle`);
 
       const effectiveOrder = {
         ...paymentOrder,
@@ -844,10 +858,12 @@ export default function SalesHistoryPage() {
       };
 
       const targetPhone = effectiveOrder.customerPhone || effectiveOrder.customers?.[0]?.phone;
+      const { updatedOrder: _updatedOrder, ...settleFields } = payload || {};
 
-      const requestPayload = payload?.paymentMethod === 'CREDIT'
+      const requestPayload = isCreditCompletion
         ? {
           creditCustomerId: payload.creditCustomerId,
+          confirmStockWarning: Boolean(payload.confirmStockWarning),
           discountAmount: payload.discountAmount,
           roundOffAmount: payload.roundOffAmount ?? 0,
           redeemPoints: payload.redeemPoints,
@@ -859,7 +875,7 @@ export default function SalesHistoryPage() {
           deferWhatsAppDispatch: !!targetPhone,
         }
         : {
-          ...payload,
+          ...settleFields,
           ...(effectiveOrder.customerId ? { customerId: effectiveOrder.customerId } : {}),
           ...(effectiveOrder.customerName ? { customerName: effectiveOrder.customerName } : {}),
           ...(effectiveOrder.customerPhone ? { customerPhone: effectiveOrder.customerPhone } : {}),
@@ -867,7 +883,9 @@ export default function SalesHistoryPage() {
           deferWhatsAppDispatch: !!targetPhone,
         };
 
-      const res = await api.post(endpoint, requestPayload);
+      const res = await api.post(endpoint, editPayload
+        ? { order: editPayload, ...(isCreditCompletion ? { credit: requestPayload } : { settle: requestPayload }) }
+        : requestPayload);
       const settledOrder = res?.data?.data || paymentOrder;
 
       if (settledOrder && targetPhone) {
@@ -941,7 +959,8 @@ export default function SalesHistoryPage() {
           title: '⚠️ Stock Shortage Warning',
           message: `${formattedMsg || 'One or more items have insufficient stock.'}\n\nDo you want to continue and settle the payment anyway?`,
           onConfirm: () => {
-            handleSettlePayment({ ...payload, confirmStockWarning: true });
+            // Nothing was saved (edit and payment are one transaction), so simply resend with the confirmation.
+            handleConfirmPayment({ ...payload, confirmStockWarning: true });
           },
           onCancel: () => {
             notify('info', 'Settlement cancelled.');

@@ -530,6 +530,9 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
     return {
       grossTotal: calculated.gross_face_total,
       discount: calculated.discount_amount,
+      // Display-only, as entered (pre-tax for EXCLUSIVE lines, MRP for INCLUSIVE lines)
+      grossEntered: calculated.gross_entered_amount,
+      discountEntered: calculated.discount_entered_amount,
       taxable: calculated.taxable_amount,
       tax: calculated.total_tax,
       basePayable: calculated.total_inc_tax,
@@ -1165,12 +1168,12 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
           <SummaryDetails>
             <div className="row">
               <span>Gross Total:</span>
-              <span>{sym}{Number(totals.grossTotal || 0).toFixed(dp)}</span>
+              <span>{sym}{Number(totals.grossEntered ?? totals.grossTotal ?? 0).toFixed(dp)}</span>
             </div>
             {totals.discount > 0 && (
               <div className="row" style={{ color: '#dc2626' }}>
                 <span>Discount:</span>
-                <span>-{sym}{Number(totals.discount).toFixed(dp)}</span>
+                <span>-{sym}{Number(totals.discountEntered ?? totals.discount).toFixed(dp)}</span>
               </div>
             )}
             {config?.taxEnabled && totals.taxable > 0 && (
@@ -1200,7 +1203,7 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
             <FooterControls>
               {discountsEnabled && (
                 <DiscountBtn type="button" onClick={() => setShowDiscountModal(true)}>
-                  {totals.discount > 0 ? `Edit Discounts (${sym}${Number(totals.discount).toFixed(dp)})` : 'Apply Discount'}
+                  {totals.discount > 0 ? `Edit Discounts (${sym}${Number(totals.discountEntered ?? totals.discount).toFixed(dp)})` : 'Apply Discount'}
                 </DiscountBtn>
               )}
             </FooterControls>

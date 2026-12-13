@@ -8,9 +8,10 @@
  *               same as base for NONE/zero-rate items).
  * BaseAmount  — ex-tax taxable base used for tax computation.
  *
- * Order-level discounts are always allocated against faceAfterLineDiscount
- * (customer-visible eligible amount per line), then the base share is derived
- * by back-calculating through the tax factor.
+ * AMOUNT discounts on an EXCLUSIVE taxed line are pre-tax (100 − 10 = 90, +5% = 94.50);
+ * on INCLUSIVE (packaged / MRP) and NONE lines they reduce the face price and tax is
+ * backed out. PERCENT discounts are tax-neutral. Order-level AMOUNT discounts are
+ * allocated per line by "discount basis" (base for EXCLUSIVE, face for INCLUSIVE/NONE).
  */
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -88,6 +89,8 @@ export function calculateOrderTotals(
   if (!Array.isArray(items) || items.length === 0) {
     return {
       line_subtotal: 0,
+      gross_entered_amount: 0,
+      discount_entered_amount: 0,
       gross_amount: 0,
       gross_face_total: 0,
       line_discount_display_amount: 0,
@@ -246,11 +249,18 @@ export function calculateOrderTotals(
       lineDiscBase = grossBase * (dVal / 100);
       lineDiscFace = lineDiscBase * (1 + lineRate); // face impact
     } else {
-      // AMOUNT = customer-visible (face) discount — uniform for INCLUSIVE, EXCLUSIVE, NONE
-      lineDiscFace = dVal;
-      lineDiscBase = (taxType === 'NONE' || rate === 0)
-        ? lineDiscFace
-        : lineDiscFace / (1 + lineRate);
+      if (taxType === 'EXCLUSIVE' && rate > 0) {
+        // EXCLUSIVE: the amount is a pre-tax (taxable value) discount; tax is then charged on the reduced base.
+        lineDiscBase = dVal;
+        lineDiscFace = dVal * (1 + lineRate);
+      } else {
+        // INCLUSIVE (MRP / packaged) and NONE: the amount is the customer-visible (face) discount;
+        // tax is backed out of the reduced face price.
+        lineDiscFace = dVal;
+        lineDiscBase = (taxType === 'NONE' || rate === 0)
+          ? lineDiscFace
+          : lineDiscFace / (1 + lineRate);
+      }
     }
 
     // Cap line discount at gross
@@ -317,43 +327,57 @@ export function calculateOrderTotals(
     0
   );
 
+  // AMOUNT order discounts are allocated in each line's "discount basis":
+  //   EXCLUSIVE taxed line  → ex-tax base (the discount is pre-tax, tax is charged on the reduced base)
+  //   INCLUSIVE / NONE line → customer-visible face amount (tax is backed out of the reduced price)
+  const isPreTaxBasis = i => i.tax_type_resolved === 'EXCLUSIVE' && i.tax_rate > 0;
+  const discountBasis = i => (isPreTaxBasis(i) ? i.base_after_line_discount : i.face_after_line_discount);
+  const totalDiscountBasis = eligibleItems.reduce((s, i) => s + discountBasis(i), 0);
+
   if (discVal > 0 && totalFaceAfterLineDiscount > 0) {
-    if (discType === 'AMOUNT' && discVal > totalFaceAfterLineDiscount) {
+    if (discType === 'AMOUNT' && discVal > totalDiscountBasis) {
       throw new Error(
-        `Order discount cannot exceed the eligible total (${roundMoney(totalFaceAfterLineDiscount, dp)}).`
+        `Order discount cannot exceed the eligible total (${roundMoney(totalDiscountBasis, dp)}).`
       );
     }
 
     // Round the target discount total to currency precision before allocation so
     // the last-line residual always sums to exactly the displayed discount figure.
-    const totalOrderDiscFace = discType === 'PERCENT'
+    const totalOrderDisc = discType === 'PERCENT'
       ? roundMoney(totalFaceAfterLineDiscount * (discVal / 100), dp)
       : roundMoney(discVal, dp);
 
-    let allocatedFaceSum = 0;
+    let allocatedSum = 0;
 
     eligibleItems.forEach((item, idx) => {
       const lineRate = item.tax_rate / 100;
+      const isLast = idx === eligibleItems.length - 1;
+      const noTax = item.tax_type_resolved === 'NONE' || lineRate === 0;
       let itemDiscFace;
+      let itemDiscBase;
 
-      if (idx === eligibleItems.length - 1) {
-        // Last eligible absorbs the remainder (eliminates rounding drift)
-        itemDiscFace = totalOrderDiscFace - allocatedFaceSum;
-      } else if (discType === 'PERCENT') {
-        // Direct per-line percentage
-        itemDiscFace = roundHalfUp(item.face_after_line_discount * (discVal / 100), dp);
-        allocatedFaceSum += itemDiscFace;
+      if (discType === 'PERCENT') {
+        // Percentage is tax-neutral: per-line face percentage, last line absorbs the remainder
+        itemDiscFace = isLast
+          ? totalOrderDisc - allocatedSum
+          : roundHalfUp(item.face_after_line_discount * (discVal / 100), dp);
+        if (!isLast) allocatedSum += itemDiscFace;
+        itemDiscBase = noTax ? itemDiscFace : itemDiscFace / (1 + lineRate);
       } else {
-        // Proportional amount allocation by face eligible weight
-        const shareRatio = item.face_after_line_discount / totalFaceAfterLineDiscount;
-        itemDiscFace = roundHalfUp(totalOrderDiscFace * shareRatio, dp);
-        allocatedFaceSum += itemDiscFace;
-      }
+        // Proportional amount allocation by discount basis; last line absorbs the remainder
+        const share = isLast
+          ? totalOrderDisc - allocatedSum
+          : roundHalfUp(totalOrderDisc * (discountBasis(item) / totalDiscountBasis), dp);
+        if (!isLast) allocatedSum += share;
 
-      // Derive base from face — uniform for inclusive and exclusive
-      const itemDiscBase = (item.tax_type_resolved === 'NONE' || lineRate === 0)
-        ? itemDiscFace
-        : itemDiscFace / (1 + lineRate);
+        if (isPreTaxBasis(item)) {
+          itemDiscBase = share;
+          itemDiscFace = roundHalfUp(share * (1 + lineRate), dp);
+        } else {
+          itemDiscFace = share;
+          itemDiscBase = noTax ? share : share / (1 + lineRate);
+        }
+      }
 
       item.order_discount_base_share = itemDiscBase;
       item.order_discount_face_share = itemDiscFace;
@@ -386,11 +410,9 @@ export function calculateOrderTotals(
 
     let taxable, tax, total;
 
-    // Discounts are face (customer-visible) amounts. For a discounted EXCLUSIVE line, building up
-    // from the rounded base can drift a cent from (gross face − discount face), e.g. 118 − 10 → 108.01.
-    // So discounted exclusive lines also derive taxable/tax from the final face total (mirrors Java).
-    const hasDiscount = item.line_discount_face_amount > 0 || item.order_discount_face_share > 0;
-    const deriveFromFace = isIncl || (item.tax_type_resolved === 'EXCLUSIVE' && hasDiscount);
+    // INCLUSIVE lines: discounts reduce the face (MRP) price, so taxable/tax are derived from the final face total.
+    // EXCLUSIVE lines: discounts reduce the ex-tax base, so tax is charged on the discounted base (mirrors Java).
+    const deriveFromFace = isIncl;
 
     if (deriveFromFace) {
       // Derive from the final customer-visible face total
@@ -505,6 +527,19 @@ export function calculateOrderTotals(
   /* --------------------------------------------------------------------------
    * STEP 5 — Return totals
    * ---------------------------------------------------------------------- */
+  // Display-only "as entered" figures: EXCLUSIVE taxed lines in their pre-tax amounts (100, discount 10),
+  // INCLUSIVE/NONE lines in their face amounts (MRP). Persisted/invoice amounts keep using the face fields above.
+  const grossEntered = processedItems.reduce(
+    (s, i) => s + (isPreTaxBasis(i) ? i.gross_base_amount : i.gross_face_amount),
+    0
+  );
+  const discountEntered = processedItems.reduce(
+    (s, i) => s + (isPreTaxBasis(i)
+      ? i.line_discount_base_amount + i.order_discount_base_share
+      : i.line_discount_face_amount + i.order_discount_face_share),
+    0
+  );
+
   const subtotalBaseBeforeDisc = processedItems.reduce(
     (s, i) => s + i.unit_price_ex_tax_orig * i.quantity,
     0
@@ -527,6 +562,10 @@ export function calculateOrderTotals(
     discount_amount:              Number((sumLineDiscDisplay + sumOrderDiscDisplay).toFixed(dp)),
     bill_discount_amount:         Number(sumOrderDiscDisplay.toFixed(dp)),
     line_discount_total:          Number(sumLineDiscDisplay.toFixed(dp)),
+
+    // Display-only, as entered (pre-tax for EXCLUSIVE lines, MRP for INCLUSIVE lines)
+    gross_entered_amount:         Number(grossEntered.toFixed(dp)),
+    discount_entered_amount:      Number(discountEntered.toFixed(dp)),
 
     // Discount base (ex-tax) totals for backend mapping
     total_line_discount_base:     Number(finalItems.reduce((s, i) => s + i.line_discount_amount, 0).toFixed(dp)),

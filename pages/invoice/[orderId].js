@@ -18,6 +18,7 @@ import {
 import { getApiUrl } from '../../utils/api';
 import { downloadPublicInvoicePdf } from '../../utils/invoicePdf';
 import { formatQty, uomPrecisionOf } from '../../components/CounterSale/domain/quantity';
+import { enteredDiscountRatio, enteredGrossFromLines } from '../../utils/enteredAmounts';
 
 export default function PublicInvoicePage() {
   const currencyDecimals = useCurrencyDecimals();
@@ -262,11 +263,11 @@ export default function PublicInvoicePage() {
                   <>
                     <div className="ebill-total-row">
                       <span>Gross Amount</span>
-                      <span>{formatMoney(invoice.grossAmount)}</span>
+                      <span>{formatMoney(enteredGrossFromLines(invoice.lines) ?? invoice.grossAmount)}</span>
                     </div>
                     <div className="ebill-total-row discount-row">
                       <span>Discount</span>
-                      <span>- {formatMoney(invoice.totalDiscountAmount)}</span>
+                      <span>- {formatMoney(Number(invoice.totalDiscountAmount) * enteredDiscountRatio(invoice.lines))}</span>
                     </div>
                   </>
                 )}

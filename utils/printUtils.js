@@ -7,6 +7,7 @@ import { formatTzDate } from './timezoneUtils';
 import { buildUpiUri, buildEscposQrCommands } from './upiQrGenerator';
 import { formatQty } from '../components/CounterSale/domain/quantity';
 import { buildTaxBreakdown } from './taxSplit';
+import { enteredDiscountRatio } from './enteredAmounts';
 
 function b(n) {
   return String.fromCharCode(n & 0xff);
@@ -207,6 +208,7 @@ function normalizeDisplayItem(raw) {
     discount_amount: discount,
     tax_amount: taxAmount,
     tax_rate: pickNumber(raw, ["taxRate", "tax_rate", "taxSnapshotRate", "tax_snapshot_rate"], 0),
+    tax_type: pickValue(raw, ["taxType", "tax_type"], undefined),
     taxable_amount: pickNumber(raw, ["taxableAmount", "taxable_amount"], 0),
     line_total: lineTotal,
     productId: pickValue(raw, ["productId", "product_id", "pid", "id"], pickValue(menu, ["id", "productId"], undefined)),
@@ -962,7 +964,9 @@ export function buildReceiptText(order, bill, restaurantProfile) {
       ?? pickOptionalNumber(bill, ["totalDiscountAmount", "total_discount_amount"]);
     const lineDiscountTotal = items.reduce((s, it) => s + Number(it.discount_amount || 0), 0);
     const orderLevelDiscount = pickNumber(order, ["discount_amount", "discountAmount"], pickNumber(bill, ["discount_amount", "discountAmount"], 0));
-    const totalReduction = Math.max(explicitTotalDiscount ?? 0, lineDiscountTotal + orderLevelDiscount);
+    // Saved discounts are face (tax-inclusive) amounts; show EXCLUSIVE lines' discount as entered (pre-tax).
+    const enteredRatio = enteredDiscountRatio(items);
+    const totalReduction = Math.max(explicitTotalDiscount ?? 0, lineDiscountTotal + orderLevelDiscount) * enteredRatio;
     const shouldShowGrossTotal = totalReduction > 0.01 || Math.abs(itemsGrossTotal - subtotalTaxable) > 0.01;
     const shouldShowSubtotal = oTotalTax > 0.01 || totalReduction > 0.01 || shouldShowGrossTotal;
 
@@ -970,7 +974,7 @@ export function buildReceiptText(order, bill, restaurantProfile) {
       lines.push(boldLine(bold.boldGrossTotal, withMargins(kvLine(isInclusiveMode ? "Items Total:" : "Gross Total:", fmtRate(itemsGrossTotal), W), layout)));
     }
 
-    const loyaltyAmt = pickNumber(order, ["loyalty_amount", "loyaltyAmount"], pickNumber(bill, ["loyalty_amount", "loyaltyAmount"], 0));
+    const loyaltyAmt = pickNumber(order, ["loyalty_amount", "loyaltyAmount"], pickNumber(bill, ["loyalty_amount", "loyaltyAmount"], 0)) * enteredRatio;
     const redeemPts = pickNumber(order, ["redeem_points", "redeemPoints", "loyalty_points_redeemed", "loyaltyPointsRedeemed"], pickNumber(bill, ["redeem_points", "redeemPoints"], 0));
     const generalDisc = Math.max(0, totalReduction - loyaltyAmt);
 

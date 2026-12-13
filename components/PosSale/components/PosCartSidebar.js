@@ -685,7 +685,7 @@ export default function PosCartSidebar({
                       style={{ marginTop: '6px' }}
                     >
                       <FaPercentage size={9} />
-                      <span>{totals.discount_amount > 0 ? `Edit Discounts (${sym}${totals.discount_amount.toFixed(currencyDecimalPlaces)})` : 'Apply Discount'}</span>
+                      <span>{totals.discount_amount > 0 ? `Edit Discounts (${sym}${(totals.discount_entered_amount ?? totals.discount_amount).toFixed(currencyDecimalPlaces)})` : 'Apply Discount'}</span>
                     </CartDiscountBtn>
                   )}
                 </div>
@@ -693,9 +693,9 @@ export default function PosCartSidebar({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <SummaryBox>
                     <SummaryInlineWrap>
-                      <span>Gross: <b style={{ color: '#0f172a' }}>{sym}{totals.line_subtotal.toFixed(currencyDecimalPlaces)}</b></span>
+                      <span>Gross: <b style={{ color: '#0f172a' }}>{sym}{(totals.gross_entered_amount ?? totals.line_subtotal).toFixed(currencyDecimalPlaces)}</b></span>
                       {totals.discount_amount > 0 && (
-                        <span style={{ color: '#dc2626', fontWeight: 700 }}>Disc: -{sym}{totals.discount_amount.toFixed(currencyDecimalPlaces)}</span>
+                        <span style={{ color: '#dc2626', fontWeight: 700 }}>Disc: -{sym}{(totals.discount_entered_amount ?? totals.discount_amount).toFixed(currencyDecimalPlaces)}</span>
                       )}
                       {config?.taxEnabled && (
                         <span>Subtotal: <b style={{ color: '#0f172a' }}>{sym}{totals.taxable_amount.toFixed(currencyDecimalPlaces)}</b></span>
@@ -745,14 +745,14 @@ export default function PosCartSidebar({
                   <SummaryBox>
                     <SummaryRow>
                       <span>Gross Total</span>
-                      <span className="num">{sym}{totals.line_subtotal.toFixed(currencyDecimalPlaces)}</span>
+                      <span className="num">{sym}{(totals.gross_entered_amount ?? totals.line_subtotal).toFixed(currencyDecimalPlaces)}</span>
                     </SummaryRow>
 
                     {totals.discount_amount > 0 && (
                       <SummaryRow $color="#dc2626">
                         <span>Discount</span>
                         <span className="num" style={{ color: '#dc2626', fontWeight: 700 }}>
-                          -{sym}{totals.discount_amount.toFixed(currencyDecimalPlaces)}
+                          -{sym}{(totals.discount_entered_amount ?? totals.discount_amount).toFixed(currencyDecimalPlaces)}
                         </span>
                       </SummaryRow>
                     )}
@@ -826,7 +826,7 @@ export default function PosCartSidebar({
                 style={{ marginTop: '6px', marginBottom: '2px' }}
               >
                 <FaPercentage size={9.5} />
-                <span>{totals.discount_amount > 0 ? `Edit Discounts (${(discounts?.type === 'percentage' || discounts?.type === 'percent') && discounts?.value > 0 ? `${discounts.value}%` : `${sym}${totals.discount_amount.toFixed(currencyDecimalPlaces)}`})` : 'Apply Discount'}</span>
+                <span>{totals.discount_amount > 0 ? `Edit Discounts (${(discounts?.type === 'percentage' || discounts?.type === 'percent') && discounts?.value > 0 ? `${discounts.value}%` : `${sym}${(totals.discount_entered_amount ?? totals.discount_amount).toFixed(currencyDecimalPlaces)}`})` : 'Apply Discount'}</span>
               </CartDiscountBtn>
             )}
 

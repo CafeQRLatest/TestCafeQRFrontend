@@ -13,6 +13,7 @@ import { formatTzDate } from './timezoneUtils';
 import { buildTaxBreakdown } from './taxSplit';
 import { formatQty, uomPrecisionOf } from '../components/CounterSale/domain/quantity';
 import { applyLineCustomNames } from './printUtils';
+import { enteredDiscountRatio, enteredGrossFromLines, enteredLineDiscount } from './enteredAmounts';
 
 // ── helpers ────────────────────────────────────────────────────────────────────
 
@@ -340,9 +341,13 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
 
   // Open-price lines print their per-order custom name when the bill template allows it.
   const lines    = applyLineCustomNames({ lines: order.lines || invoiceData?.lines || [] }, 'RECEIPT').lines;
-  const gross    = Number(invoiceData?.grossAmount    || invoiceData?.gross_amount    || order?.grossAmount    || order?.gross_amount    || 0);
+  const savedGross = Number(invoiceData?.grossAmount    || invoiceData?.gross_amount    || order?.grossAmount    || order?.gross_amount    || 0);
+  // Show gross and discount as entered (EXCLUSIVE lines pre-tax, MRP lines in MRP); saved totals are unchanged.
+  const gross    = enteredGrossFromLines(lines) ?? savedGross;
   const taxTotal = Number(invoiceData?.totalTaxAmount || invoiceData?.total_tax_amount|| order?.totalTaxAmount|| order?.total_tax_amount|| 0);
-  const discount = Number(invoiceData?.totalDiscountAmount || invoiceData?.total_discount_amount || order?.totalDiscountAmount || order?.total_discount_amount || 0);
+  const savedDiscount = Number(invoiceData?.totalDiscountAmount || invoiceData?.total_discount_amount || order?.totalDiscountAmount || order?.total_discount_amount || 0);
+  const enteredRatio = enteredDiscountRatio(lines);
+  const discount = savedDiscount * enteredRatio;
 
   // Tax breakdown by rate; split into the components configured in Tax Settings when enabled.
   const taxBreakdown = buildTaxBreakdown({
@@ -464,7 +469,7 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
 
   // Extract customer data & loyalty details
   const customerData = extractCustomerData(order, fetchedCustomer, fetchedLoyalty);
-  const loyaltyAmount = Number(order?.loyaltyAmount || order?.loyalty_amount || invoiceData?.loyaltyAmount || invoiceData?.loyalty_amount || 0);
+  const loyaltyAmount = Number(order?.loyaltyAmount || order?.loyalty_amount || invoiceData?.loyaltyAmount || invoiceData?.loyalty_amount || 0) * enteredRatio;
   const redeemPoints = Number(order?.redeemPoints || order?.redeem_points || order?.loyaltyPointsRedeemed || order?.loyalty_points_redeemed || 0);
 
   // ── Meta band card ────────────────────────────────────────────────────────────
@@ -591,7 +596,7 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
     const qty       = Number(line.quantity || 1);
     const unitPrice = Number(line.unitPrice || line.price || 0);
     const taxRate   = Number(line.taxRate || line.tax_rate || 0);
-    const discAmt   = Number(line.discountAmount || line.discount_amount || 0);
+    const discAmt   = enteredLineDiscount(line);
     const lineTotal = Number(line.lineTotal || line.line_total || (unitPrice * qty));
     const rawHsn = line.taxCode || line.tax_code || line.hsnCode || line.hsn_code;
     const hsn = (rawHsn && !String(rawHsn).startsWith('GST_') && !String(rawHsn).startsWith('TAX_')) ? rawHsn : null;

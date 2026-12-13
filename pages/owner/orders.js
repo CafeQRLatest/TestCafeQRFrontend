@@ -104,6 +104,7 @@ import {
 } from '../../utils/cloudPrintStation';
 import { isNativePrintServicePaired } from '../../utils/printServiceClient';
 import { toDisplayItems } from '../../utils/printUtils';
+import { enteredDiscountRatio, enteredGrossFromLines, enteredLineDiscount } from '../../utils/enteredAmounts';
 import DocumentViewerPopup from '../../components/purchasing/DocumentViewerPopup';
 import { formatTzDate, getBusinessNow, businessTimeToUtc } from '../../utils/timezoneUtils';
 import NiceSelect from '../../components/NiceSelect';
@@ -2660,7 +2661,7 @@ export default function OrdersPage() {
                     {toDisplayItems(selectedTableOrder).map((line, i) => {
                       const qty = Number(line.quantity || 1);
                       const unitPrice = Number(line.price || line.unitPrice || 0);
-                      const discount = Number(line.discount_amount || line.discountAmount || 0);
+                      const discount = enteredLineDiscount(line);
                       const tax = Number(line.tax_amount || line.taxAmount || 0);
                       const lineTotal = Number(line.line_total || line.lineTotal || (unitPrice * qty) || 0);
                       const shownName = line.line_name ? `${line.line_name} · ${line.name}` : line.name;
@@ -2692,12 +2693,20 @@ export default function OrdersPage() {
                   <div className="price-breakdown">
                     <div className="breakdown-row">
                       <span>Gross Total</span>
-                      <span>{sym}{Number(selectedTableOrder.totalAmount || selectedTableOrder.total_amount || 0).toFixed(currencyDecimals)}</span>
+                      <span>{sym}{(enteredGrossFromLines(toDisplayItems(selectedTableOrder))
+                        ?? Number(selectedTableOrder.grossAmount || selectedTableOrder.gross_amount || selectedTableOrder.totalAmount || selectedTableOrder.total_amount || 0)).toFixed(currencyDecimals)}</span>
                     </div>
                     {Number(selectedTableOrder.totalDiscountAmount || selectedTableOrder.total_discount_amount || 0) > 0 && (
                       <div className="breakdown-row discount">
                         <span>Discount</span>
-                        <span>-{sym}{Number(selectedTableOrder.totalDiscountAmount || selectedTableOrder.total_discount_amount || 0).toFixed(currencyDecimals)}</span>
+                        <span>-{sym}{(Number(selectedTableOrder.totalDiscountAmount || selectedTableOrder.total_discount_amount || 0)
+                          * enteredDiscountRatio(toDisplayItems(selectedTableOrder))).toFixed(currencyDecimals)}</span>
+                      </div>
+                    )}
+                    {config?.taxEnabled && (selectedTableOrder.taxableAmount ?? selectedTableOrder.taxable_amount) != null && (
+                      <div className="breakdown-row">
+                        <span>Subtotal</span>
+                        <span>{sym}{Number(selectedTableOrder.taxableAmount ?? selectedTableOrder.taxable_amount ?? 0).toFixed(currencyDecimals)}</span>
                       </div>
                     )}
                     {config?.taxEnabled && Number(selectedTableOrder.totalTaxAmount || selectedTableOrder.total_tax_amount || 0) > 0 && (() => {

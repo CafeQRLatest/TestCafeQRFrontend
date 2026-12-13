@@ -13,6 +13,7 @@ import {
 } from 'react-icons/fa';
 import { isAiAssistantEnabled, AI_ASSISTANT_ROLES } from '../utils/aiAssistantApi';
 import SyncStatusBar from './SyncStatusBar';
+import UserGuide from './UserGuide/UserGuide';
 import BranchSwitcher from './BranchSwitcher';
 import { isMenuVisibleForConfig, isPosV2Enabled, isFeatureEnabled, setCachedConfig, getCachedConfig } from '../utils/moduleVisibility';
 import { getNetworkStatus } from '../utils/networkState';
@@ -356,6 +357,8 @@ export default function DashboardLayout({ children, title, subtitle, showBack = 
           </main>
         </div>
       </div>
+
+      <UserGuide enabled={config?.userGuideEnabled === true} userKey={email} pageTitle={title} />
 
       {/* Mobile Sidebar */}
       {!noSidebar && (
