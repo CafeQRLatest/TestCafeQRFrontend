@@ -6,9 +6,9 @@ const WHATSAPP_URL =
   'https://wa.me/917012120844?text=Hi%20CafeQR!%20I%20just%20created%20a%20bill%20in%20the%20live%20demo%20and%20want%20to%20activate%20my%20shop.';
 
 const PLANS = [
-  { name: 'Software Only (Year 1)', price: '₹2,499', note: 'Renewal ₹999/yr' },
-  { name: '58mm Printer Kit', price: '₹4,999', note: 'Bluetooth + 1-yr POS' },
-  { name: '80mm Pro Printer Kit', price: '₹7,999', note: 'Auto-cutter + 1-yr POS' },
+  { name: 'Software Only (Year 1)', price: '₹2,499', note: 'Base Plan · Renewal ₹999/yr' },
+  { name: '58mm (2-in) Printer Kit', price: '₹4,999', note: 'Bluetooth + LAN / USB + 1-yr Base Plan' },
+  { name: '80mm (3-in) Pro Printer Kit', price: '₹7,999', note: 'Bluetooth + LAN / USB, Auto-cutter + 1-yr Base Plan' },
 ];
 
 export default function DemoActivateModal({ open, onClose }) {
@@ -35,6 +35,8 @@ export default function DemoActivateModal({ open, onClose }) {
         style={{
           width: '100%',
           maxWidth: '440px',
+          maxHeight: '90dvh',
+          overflowY: 'auto',
           background: '#ffffff',
           borderRadius: '18px',
           padding: '24px',
@@ -76,7 +78,7 @@ export default function DemoActivateModal({ open, onClose }) {
         </div>
 
         <p style={{ margin: '0 0 16px', fontSize: '11px', color: '#64748b', lineHeight: 1.45 }}>
-          Optional add-ons: KOT ₹499/yr &middot; Credit Ledger ₹499/yr &middot; CRM &amp; Loyalty ₹999/yr &middot; Barcode Labels ₹999/yr &middot; Inventory &amp; Stock ₹1,999/yr. Hardware kits are sourced on-demand after payment.
+          All plans include 1-yr Base Plan (Billing, Digital Menu, QR Ordering &amp; Online Delivery) &middot; Renewal ₹999/yr. Optional add-ons: KOT ₹499/yr &middot; Credit Ledger ₹499/yr &middot; CRM, Loyalty &amp; WhatsApp Bill ₹999/yr &middot; Barcode Labels ₹999/yr &middot; Inventory &amp; Stock ₹1,999/yr. Hardware kits are sourced on-demand after payment.
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>

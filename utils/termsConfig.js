@@ -9,11 +9,11 @@ export const CURRENT_TERMS_VERSION = 'v1.0';
 export const TERMS_SUMMARY_POINTS = [
   {
     title: 'Hardware Resale & Warranty Notice',
-    desc: 'CafeQR LLP acts as a reseller of hardware (including Bluetooth printers). All hardware warranties, service, and replacements are provided solely by the original manufacturer (SHREYANS / Hoin) or authorized distributors. CafeQR disclaims direct hardware warranty liability.'
+    desc: 'CafeQR LLP acts as a reseller of hardware (including Bluetooth + LAN / USB thermal printers). All hardware warranties, service, and replacements are provided solely by the original manufacturer (SHREYANS / Hoin) or authorized distributors. CafeQR disclaims direct hardware warranty liability.'
   },
   {
     title: 'Software Licensing & Subscriptions',
-    desc: 'Software core plans and add-on sachets (KOT, Inventory ERP, CRM, Credit Ledger) are annual licenses. Software fees are non-refundable once activated.'
+    desc: 'Software core plans and add-on sachets (KOT, Inventory ERP, CRM & WhatsApp Bill, Credit Ledger) are annual licenses. Software fees are non-refundable once activated.'
   },
   {
     title: 'Hardware Return Policy',
