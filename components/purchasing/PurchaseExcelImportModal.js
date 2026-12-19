@@ -56,7 +56,7 @@ export default function PurchaseExcelImportModal({
   onDone,
   onProductsCreated,
   onVendorsCreated,
-  toast = () => {},
+  toast = () => { },
 }) {
   const currencyDecimals = useCurrencyDecimals();
   const { timezone, userRole, orgId } = useAuth();
@@ -231,7 +231,7 @@ export default function PurchaseExcelImportModal({
       existingHistory: history,
     });
     setSelectedGroupKeys(new Set(nextGroups.map((g) => g.groupKey)));
-    setActiveGroupKey(nextGroups[0]?.groupKey || '');
+    setActiveGroupKey(nextGroups.length > 1 ? '__ALL__' : (nextGroups[0]?.groupKey || ''));
     setStep('review');
   }, [rateAssumption, defaultIsIngredient, currencyDecimals, products, groupingMode, localVendors, history]);
 
@@ -304,8 +304,8 @@ export default function PurchaseExcelImportModal({
 
   useEffect(() => {
     if (poGroups.length === 0) return;
-    if (!activeGroupKey || !poGroups.some((g) => g.groupKey === activeGroupKey)) {
-      setActiveGroupKey(poGroups[0].groupKey);
+    if (activeGroupKey !== '__ALL__' && (!activeGroupKey || !poGroups.some((g) => g.groupKey === activeGroupKey))) {
+      setActiveGroupKey(poGroups.length > 1 ? '__ALL__' : poGroups[0].groupKey);
     }
     setSelectedGroupKeys((prev) => {
       const next = new Set();
@@ -316,10 +316,25 @@ export default function PurchaseExcelImportModal({
     });
   }, [poGroups, activeGroupKey]);
 
-  const focusedGroup = useMemo(
-    () => poGroups.find((g) => g.groupKey === activeGroupKey) || poGroups[0] || null,
-    [poGroups, activeGroupKey]
-  );
+  const focusedGroup = useMemo(() => {
+    if (activeGroupKey === '__ALL__' && poGroups.length > 1) {
+      const allSelected = poGroups.every((g) => selectedGroupKeys.has(g.groupKey));
+      return {
+        groupKey: '__ALL__',
+        supplierName: `All Suppliers & Invoices (${poGroups.length} POs)`,
+        invoiceNo: '',
+        description: 'Showing all rows across every PO group. Click any supplier/invoice card above to filter to a single PO.',
+        allLines: lines,
+        lines: lines.filter((l) => l.selected),
+        totalAmount: roundDp(poGroups.reduce((s, g) => s + g.totalAmount, 0), currencyDecimals),
+        totalDiscountAmount: roundDp(poGroups.reduce((s, g) => s + g.totalDiscountAmount, 0), currencyDecimals),
+        totalTaxAmount: roundDp(poGroups.reduce((s, g) => s + g.totalTaxAmount, 0), currencyDecimals),
+        grandTotal: roundDp(poGroups.reduce((s, g) => s + g.grandTotal, 0), currencyDecimals),
+        isAllSelected: allSelected,
+      };
+    }
+    return poGroups.find((g) => g.groupKey === activeGroupKey) || poGroups[0] || null;
+  }, [poGroups, activeGroupKey, lines, selectedGroupKeys, currencyDecimals]);
 
   const uniqueSuppliers = useMemo(() => {
     const map = new Map();
@@ -1027,6 +1042,31 @@ export default function PurchaseExcelImportModal({
 
               {/* Invoice Group Selector Cards */}
               <div className="groups-bar">
+                {poGroups.length > 1 && (
+                  <div
+                    className={`group-tab all-tab ${focusedGroup?.groupKey === '__ALL__' ? 'active' : ''}`}
+                    onClick={() => setActiveGroupKey('__ALL__')}
+                  >
+                    <div className="gt-top">
+                      <input
+                        type="checkbox"
+                        checked={poGroups.every((g) => selectedGroupKeys.has(g.groupKey))}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          setSelectedGroupKeys(e.target.checked ? new Set(poGroups.map((g) => g.groupKey)) : new Set());
+                        }}
+                      />
+                      <strong>All Items ({lines.length})</strong>
+                    </div>
+                    <div className="gt-meta">
+                      <span>{poGroups.length} Invoices</span>
+                      <span>{currencySymbol}{summaryStats.grandTotal.toLocaleString('en-IN', { minimumFractionDigits: currencyDecimals })}</span>
+                    </div>
+                    <div className="gt-tags">
+                      <span className="tag-ok">Full View</span>
+                    </div>
+                  </div>
+                )}
                 {poGroups.map((g) => {
                   const isChecked = selectedGroupKeys.has(g.groupKey);
                   const isActive = focusedGroup?.groupKey === g.groupKey;
@@ -1083,7 +1123,7 @@ export default function PurchaseExcelImportModal({
                         {` • Tax: ${currencySymbol}${focusedGroup.totalTaxAmount.toFixed(currencyDecimals)}`}
                         {` • Net: ${currencySymbol}${focusedGroup.grandTotal.toFixed(currencyDecimals)}`}
                       </span>
-                      {onApplyToPo && (
+                      {onApplyToPo && focusedGroup.groupKey !== '__ALL__' && (
                         <button type="button" className="btn-load-one" onClick={() => handleLoadGroupIntoForm(focusedGroup)}>
                           <FaArrowRight /> Load This PO in Form
                         </button>
@@ -1097,6 +1137,7 @@ export default function PurchaseExcelImportModal({
                         <tr>
                           <th>#</th>
                           <th>Product & Catalog Mapping</th>
+                          {focusedGroup.groupKey === '__ALL__' && <th>Supplier / Invoice</th>}
                           <th>SKU / Part No.</th>
                           <th>HSN</th>
                           <th>Category</th>
@@ -1161,6 +1202,12 @@ export default function PurchaseExcelImportModal({
                                 </div>
                               )}
                             </td>
+                            {focusedGroup.groupKey === '__ALL__' && (
+                              <td className="td-sup">
+                                <span className="sup-name">{line.supplierName || '—'}</span>
+                                {line.invoiceNo && <small className="sup-inv">{line.invoiceNo}</small>}
+                              </td>
+                            )}
                             <td>
                               <input
                                 className="inp-sm"
@@ -1369,10 +1416,16 @@ export default function PurchaseExcelImportModal({
           backdrop-filter: blur(5px); display: flex; align-items: center; justify-content: center; padding: 12px;
         }
         .po-excel-modal {
-          background: #ffffff; width: 100%; max-width: 1220px; height: 92vh; max-height: 92vh;
+          background: #ffffff; color: #0f172a; width: 100%; max-width: 1220px; height: 92vh; max-height: 92vh;
           border-radius: 20px; display: flex; flex-direction: column; overflow: hidden;
           box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.35); border: 1px solid #e2e8f0;
         }
+        .po-excel-modal table td, .po-excel-modal strong { color: #0f172a; }
+        .po-excel-modal input, .po-excel-modal select {
+          color: #0f172a; -webkit-text-fill-color: currentColor; background-color: #ffffff;
+        }
+        .sel-match.is-new { border-color: #93c5fd; background: #eff6ff; color: #1e40af; }
+        .kpi-pill.grand strong { color: #ffffff !important; }
         .modal-header {
           display: flex; justify-content: space-between; align-items: center; padding: 14px 22px;
           border-bottom: 1px solid #f1f5f9; background: #fff;
@@ -1457,12 +1510,16 @@ export default function PurchaseExcelImportModal({
         .vendor-chip.ok { background: #f0fdf4; border-color: #bbf7d0; }
         .vendor-chip.missing { background: #fef2f2; border-color: #fecaca; }
         .vendor-chip .v-name { font-weight: 700; color: #0f172a; }
-        .vendor-chip select { border: 1px solid #cbd5e1; border-radius: 6px; padding: 3px 6px; font-size: 11px; max-width: 170px; background: #fff; }
-        .groups-bar { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+        .vendor-chip select {
+          border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 8px; font-size: 11px; font-weight: 600;
+          max-width: 185px; min-width: 120px; background: #fff; color: #0f172a !important; -webkit-text-fill-color: #0f172a;
+        }
+        .groups-bar { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
         .group-tab {
-          min-width: 210px; background: #fff; border: 1.5px solid #e2e8f0; border-radius: 12px; padding: 9px 12px;
+          flex-shrink: 0; min-width: 195px; background: #fff; border: 1.5px solid #e2e8f0; border-radius: 12px; padding: 9px 12px;
           cursor: pointer; display: flex; flex-direction: column; gap: 4px; transition: 0.15s;
         }
+        .group-tab.all-tab { min-width: 165px; background: #f8fafc; }
         .group-tab.active { border-color: #059669; background: #f0fdf4; }
         .group-tab.muted { opacity: 0.55; }
         .gt-top { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #0f172a; }
@@ -1502,13 +1559,17 @@ export default function PurchaseExcelImportModal({
         .sel-match { flex: 1; max-width: 200px; font-size: 11px; }
         .sel-match.is-new { border-color: #93c5fd; background: #eff6ff; color: #1e40af; }
         .btn-ing-toggle {
-          border: 1px solid #cbd5e1; border-radius: 6px; padding: 3px 6px; font-size: 10px; font-weight: 800; background: #f8fafc; cursor: pointer;
+          border: 1px solid #cbd5e1; border-radius: 6px; padding: 3px 6px; font-size: 10px; font-weight: 800; background: #f8fafc; color: #334155; cursor: pointer;
         }
+        .td-sup { min-width: 135px; max-width: 170px; font-size: 11px; color: #0f172a; }
+        .sup-name { display: block; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .sup-inv { display: block; color: #64748b; font-size: 10px; font-weight: 600; }
         .inp-sm { width: 92px; }
         .inp-xs { width: 58px; }
         .inp-num { width: 76px; text-align: right; font-weight: 700; }
         .muted-cell { color: #94a3b8; }
         .td-total { text-align: right; white-space: nowrap; }
+        .td-total strong { color: #0f172a !important; font-weight: 800; }
         .td-total small { display: block; color: #64748b; font-size: 10px; }
         .importing-view { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #0f172a; }
         .spin { animation: poSpin 1s linear infinite; }
