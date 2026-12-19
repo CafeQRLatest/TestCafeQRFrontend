@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 
 const EXEMPT_PATHS = new Set([
   '/',
+  '/demo',
   '/login',
   '/signup',
   '/forgot-password',

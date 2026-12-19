@@ -15,6 +15,7 @@ import { isAiAssistantEnabled, AI_ASSISTANT_ROLES } from '../utils/aiAssistantAp
 import SyncStatusBar from './SyncStatusBar';
 import UserGuide from './UserGuide/UserGuide';
 import BranchSwitcher from './BranchSwitcher';
+import DemoBanner from './DemoBanner';
 import { isMenuVisibleForConfig, isPosV2Enabled, isFeatureEnabled, setCachedConfig, getCachedConfig } from '../utils/moduleVisibility';
 import { getNetworkStatus } from '../utils/networkState';
 
@@ -22,7 +23,7 @@ import { getNetworkStatus } from '../utils/networkState';
  * DashboardLayout Component
  */
 export default function DashboardLayout({ children, title, subtitle, showBack = false, backUrl = null, onBack = null, noSidebar = false, hideTitle = false, noPadding = false, bare = false }) {
-  const { logout, userRole, email, firstName, lastName, fullName, orgId, orgName, clientName, terminalId, terminalName, isAuthenticated, assignedMenus } = useAuth();
+  const { logout, userRole, email, firstName, lastName, fullName, orgId, orgName, clientName, terminalId, terminalName, isAuthenticated, assignedMenus, isDemo } = useAuth();
   const router = useRouter();
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -192,6 +193,7 @@ export default function DashboardLayout({ children, title, subtitle, showBack = 
         )}
 
         <div className={`main-content ${noSidebar ? 'no-sidebar' : ''}`}>
+          {isDemo && <DemoBanner />}
           {!noSidebar && (
             <header className={`dashboard-header ${mobileOpen ? 'drawer-active' : ''}`}>
               <div className="header-inner">

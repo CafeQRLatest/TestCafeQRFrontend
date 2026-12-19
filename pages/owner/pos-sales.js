@@ -20,6 +20,8 @@ import {
 } from '../../utils/cloudPrintStation';
 import { isNativePrintServicePaired } from '../../utils/printServiceClient';
 import KotPrint from '../../components/KotPrint';
+import DemoActivateModal from '../../components/DemoActivateModal';
+import { trackMetaPixel } from '../../utils/metaPixel';
 
 const KITCHEN_PRINT_STATUSES = new Set(['KITCHEN', 'CONFIRMED', 'IN_PROGRESS', 'READY']);
 const FINAL_BILL_PRINT_STATUSES = new Set(['BILLED', 'COMPLETED']);
@@ -34,7 +36,7 @@ function resolveCreatedPrintKind(order, requestedKind) {
 
 export default function PosSalesPage() {
   const router = useRouter();
-  const { isAuthenticated, loading: authLoading, orgId, switchBranch } = useAuth();
+  const { isAuthenticated, loading: authLoading, orgId, switchBranch, isDemo } = useAuth();
 
   const [activeView, setActiveView] = useState('order_type'); // 'order_type' | 'billing' | 'branch_select' | 'loading'
   const [config, setConfig] = useState(() => getCachedConfig());
@@ -45,6 +47,7 @@ export default function PosSalesPage() {
   const [branches, setBranches] = useState([]);
   const [printOrder, setPrintOrder] = useState(null);
   const [printKind, setPrintKind] = useState('bill');
+  const [showDemoActivateModal, setShowDemoActivateModal] = useState(false);
 
   const isMountedRef = useRef(true);
   const isPopStateRef = useRef(false);
@@ -313,6 +316,12 @@ export default function PosSalesPage() {
       }
     }
 
+    if (isDemo && typeof window !== 'undefined' && !window.sessionStorage.getItem('cafeqr_demo_order_cta_shown')) {
+      window.sessionStorage.setItem('cafeqr_demo_order_cta_shown', '1');
+      trackMetaPixel('DemoOrderCompleted', { order_type: order?.orderType || kind || 'POS' }, true);
+      setShowDemoActivateModal(true);
+    }
+
     // Navigate back to board/order-type
     if (needsOrderTypeModal) {
       if (isTableManagementOn) {
@@ -327,7 +336,7 @@ export default function PosSalesPage() {
         orderType: 'TAKEAWAY'
       });
     }
-  }, [needsOrderTypeModal, isTableManagementOn, fetchActiveTables]);
+  }, [isDemo, needsOrderTypeModal, isTableManagementOn, fetchActiveTables]);
 
   const handleLocalPrintDone = useCallback(() => {
     const printedOrder = printOrder;
@@ -498,7 +507,7 @@ export default function PosSalesPage() {
       {activeView === 'billing' && (
         <div style={{
           width: '100%',
-          height: 'calc(100dvh - 60px)',
+          height: isDemo ? 'calc(100dvh - 96px)' : 'calc(100dvh - 60px)',
           minHeight: 0,
           overflow: 'hidden',
           display: 'flex',
@@ -527,6 +536,11 @@ export default function PosSalesPage() {
           onPrint={handleLocalPrintDone}
         />
       )}
+
+      <DemoActivateModal
+        open={showDemoActivateModal}
+        onClose={() => setShowDemoActivateModal(false)}
+      />
     </DashboardLayout>
   );
 }

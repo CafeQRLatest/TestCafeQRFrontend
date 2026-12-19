@@ -13,6 +13,7 @@ import AppUpdateBridge from '../components/AppUpdateBridge';
 import InAppReviewBridge from '../components/InAppReviewBridge';
 import GoogleBusinessReviewBridge from '../components/GoogleBusinessReviewBridge';
 import CloudPrintStation from '../components/CloudPrintStation';
+import { initMetaPixel } from '../utils/metaPixel';
 
 export default function App({ Component, pageProps }) {
   const router = useRouter();
@@ -20,6 +21,7 @@ export default function App({ Component, pageProps }) {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       window.__CAFEQR_MOUNTED = true;
+      initMetaPixel();
     }
     console.log('[App Router] Current route:', router.pathname, 'query:', router.query);
     const handleRouteStart = (url) => console.log('[App Router] Navigation starting to:', url);

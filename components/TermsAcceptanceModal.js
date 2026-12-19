@@ -4,13 +4,13 @@ import { CURRENT_TERMS_VERSION, TERMS_SUMMARY_POINTS } from '../utils/termsConfi
 import { FaShieldAlt, FaCheckCircle, FaExclamationCircle, FaExternalLinkAlt, FaPrint, FaFileContract } from 'react-icons/fa';
 
 export default function TermsAcceptanceModal() {
-  const { isAuthenticated, loading, termsAcceptedVersion, recordTermsAcceptance } = useAuth();
+  const { isAuthenticated, loading, termsAcceptedVersion, isDemo, recordTermsAcceptance } = useAuth();
   const [agreed, setAgreed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
-  // If user is not logged in, or is still initializing, or has already accepted the current version, do not render
-  if (loading || !isAuthenticated || termsAcceptedVersion === CURRENT_TERMS_VERSION) {
+  // If user is not logged in, is in public demo mode, is still initializing, or has already accepted the current version, do not render
+  if (loading || !isAuthenticated || isDemo || termsAcceptedVersion === CURRENT_TERMS_VERSION) {
     return null;
   }
 

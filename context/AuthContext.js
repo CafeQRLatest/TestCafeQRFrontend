@@ -70,6 +70,7 @@ export const AuthProvider = ({ children }) => {
   const [activeModulesDetailed, setActiveModulesDetailed] = useState([]);
   const [termsAcceptedVersion, setTermsAcceptedVersion] = useState(null);
   const [termsAcceptedAt, setTermsAcceptedAt] = useState(null);
+  const [isDemo, setIsDemo] = useState(false);
   const router = useRouter();
 
   const fetchAssignedMenus = async () => {
@@ -127,8 +128,9 @@ export const AuthProvider = ({ children }) => {
       const storedModulesDetailed = getStorageItem('activeModulesDetailed');
       const storedTermsVersion = getStorageItem('termsAcceptedVersion');
       const storedTermsAt = getStorageItem('termsAcceptedAt');
+      const storedIsDemo = getStorageItem('isDemo');
       
-      console.log('[AuthContext] Storage loaded:', { storedEmail, storedRole, storedOrgId, storedClientId, storedStatus, storedTermsVersion });
+      console.log('[AuthContext] Storage loaded:', { storedEmail, storedRole, storedOrgId, storedClientId, storedStatus, storedTermsVersion, storedIsDemo });
 
       if (storedEmail) setEmail(storedEmail);
       if (storedFirstName) setFirstName(storedFirstName);
@@ -136,6 +138,7 @@ export const AuthProvider = ({ children }) => {
       if (storedRole) setUserRole(storedRole);
       if (storedTermsVersion) setTermsAcceptedVersion(storedTermsVersion);
       if (storedTermsAt) setTermsAcceptedAt(storedTermsAt);
+      if (storedIsDemo === 'true') setIsDemo(true);
       if (storedStatus) setSubscriptionStatus(storedStatus);
       if (storedOrgId) setOrgId(storedOrgId);
       if (storedOrgName) setOrgName(storedOrgName);
@@ -353,10 +356,17 @@ export const AuthProvider = ({ children }) => {
     setCanViewCashDrawerHistory(pCanViewCashDrawerHistory);
     
     const cookieOptions = getFrontendCookieOptions();
+    const demoFlag = Boolean(data.isDemo);
+    setIsDemo(demoFlag);
+    setStorageItem('isDemo', demoFlag ? 'true' : 'false', cookieOptions);
     
     // Store access token and refresh token with storage fallback
     if (data.accessToken) setStorageItem('access_token', data.accessToken, cookieOptions);
-    if (data.refreshToken) setStorageItem('refresh_token', data.refreshToken, cookieOptions);
+    if (demoFlag) {
+      removeStorageItem('refresh_token', { path: '/' });
+    } else if (data.refreshToken) {
+      setStorageItem('refresh_token', data.refreshToken, cookieOptions);
+    }
     
     if (role) setStorageItem('userRole', role, cookieOptions);
     if (userEmail) setStorageItem('userEmail', userEmail, cookieOptions);
@@ -508,9 +518,11 @@ export const AuthProvider = ({ children }) => {
     removeStorageItem('activeModulesDetailed', removeOptions);
     removeStorageItem('termsAcceptedVersion', removeOptions);
     removeStorageItem('termsAcceptedAt', removeOptions);
+    removeStorageItem('isDemo', removeOptions);
     
     setTermsAcceptedVersion(null);
     setTermsAcceptedAt(null);
+    setIsDemo(false);
     
     try {
       await api.post('/api/v1/auth/logout');
@@ -655,6 +667,7 @@ export const AuthProvider = ({ children }) => {
       activeModulesDetailed,
       termsAcceptedVersion,
       termsAcceptedAt,
+      isDemo,
       recordTermsAcceptance,
       hasModule,
       loading 
