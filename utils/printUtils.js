@@ -1022,11 +1022,23 @@ export function buildReceiptText(order, bill, restaurantProfile) {
     lines.push(withMargins(dashes(), layout));
 
     const showUpiQr = getDocumentBool("RECEIPT", "SHOW_UPI_QR", "PRINT_SHOW_UPI_QR", true);
+    const hasProfileUpiId = restaurantProfile != null && (
+      Object.prototype.hasOwnProperty.call(restaurantProfile, "upi_id") ||
+      Object.prototype.hasOwnProperty.call(restaurantProfile, "upiId")
+    );
+    const hasProfileUpiPayee = restaurantProfile != null && (
+      Object.prototype.hasOwnProperty.call(restaurantProfile, "upi_payee_name") ||
+      Object.prototype.hasOwnProperty.call(restaurantProfile, "upiPayeeName")
+    );
     const upiId = String(
-      pickValue(restaurantProfile, ["upi_id", "upiId"], getLocalString("PRINT_UPI_ID", "")) || ""
+      hasProfileUpiId
+        ? (restaurantProfile.upi_id ?? restaurantProfile.upiId ?? "")
+        : getLocalString("PRINT_UPI_ID", "")
     ).trim();
     const upiPayeeName = String(
-      pickValue(restaurantProfile, ["upi_payee_name", "upiPayeeName"], getLocalString("PRINT_UPI_PAYEE_NAME", restaurantName)) || ""
+      hasProfileUpiPayee
+        ? (restaurantProfile.upi_payee_name ?? restaurantProfile.upiPayeeName ?? "")
+        : getLocalString("PRINT_UPI_PAYEE_NAME", restaurantName)
     ).trim() || restaurantName;
 
     if (!disableEsc && showUpiQr && upiId && upiId.includes('@')) {

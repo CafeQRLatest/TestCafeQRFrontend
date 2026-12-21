@@ -383,7 +383,10 @@ api.interceptors.response.use(
       const url = response.config?.url || '';
       if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
         if (url.includes('/configurations')) invalidateStaticCache('/configurations');
-        if (url.includes('/organizations')) invalidateStaticCache('/organizations');
+        if (url.includes('/organizations')) {
+          invalidateStaticCache('/organizations');
+          invalidateStaticCache('/configurations');
+        }
         if (url.includes('/subscription')) invalidateStaticCache('/subscription');
         if (url.includes('/terminals')) invalidateStaticCache('/terminals');
         if (url.includes('/users')) invalidateStaticCache('/users');

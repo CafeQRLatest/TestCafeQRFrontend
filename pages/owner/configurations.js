@@ -333,8 +333,6 @@ const syncThermalTemplateToLocalStorage = (documentKey, template) => {
   } else {
     localStorage.setItem(`${prefix}SHOW_REMARKS`, template.showRemarks !== false ? '1' : '0');
     localStorage.setItem(`${prefix}SHOW_UPI_QR`, template.showUpiQr !== false ? '1' : '0');
-    if (template.upiId !== undefined) localStorage.setItem('PRINT_UPI_ID', String(template.upiId || ''));
-    if (template.upiPayeeName !== undefined) localStorage.setItem('PRINT_UPI_PAYEE_NAME', String(template.upiPayeeName || ''));
   }
   localStorage.setItem(`${prefix}TITLE_FONT_SIZE`, template.titleFontSize || 'DOUBLE');
   localStorage.setItem(`${prefix}FONT_SIZE`, template.fontSize || 'NORMAL');
@@ -362,8 +360,6 @@ function syncPrintSettingsToLocalStorage(config) {
     localStorage.setItem('PRINT_SHOW_GST_BREAKDOWN', receipt.showGstBreakdown !== false ? 'true' : 'false');
     localStorage.setItem('PRINT_SHOW_REMARKS', receipt.showRemarks !== false ? 'true' : 'false');
     localStorage.setItem('PRINT_SHOW_UPI_QR', receipt.showUpiQr !== false ? 'true' : 'false');
-    if (receipt.upiId !== undefined) localStorage.setItem('PRINT_UPI_ID', String(receipt.upiId || ''));
-    if (receipt.upiPayeeName !== undefined) localStorage.setItem('PRINT_UPI_PAYEE_NAME', String(receipt.upiPayeeName || ''));
     localStorage.setItem('PRINT_KOT_SHOW_INSTRUCTIONS', kot.showInstructions !== false ? 'true' : 'false');
     localStorage.setItem('PRINT_KOT_SHOW_CREATED_BY', kot.showCreatedBy === true ? 'true' : 'false');
 
@@ -665,8 +661,8 @@ function ConfigurationsContent() {
             kotTemplate: kot,
             receiptTemplate: {
               ...receipt,
-              upiId: receipt.upiId || d.upiId || '',
-              upiPayeeName: receipt.upiPayeeName || d.upiPayeeName || '',
+              upiId: d.upiId || '',
+              upiPayeeName: d.upiPayeeName || '',
               showUpiQr: receipt.showUpiQr !== false && d.upiQrOnBillEnabled !== false,
             },
             thermalTemplate: thermal,
@@ -902,8 +898,6 @@ function ConfigurationsContent() {
         disableEscMargins: config.disable_esc_margins,
         printSoundAlert: config.sound_alert,
 
-        upiId: (config.receiptTemplate?.upiId ?? config.upiId ?? '') ? String(config.receiptTemplate?.upiId ?? config.upiId).trim() : null,
-        upiPayeeName: (config.receiptTemplate?.upiPayeeName ?? config.upiPayeeName ?? '') ? String(config.receiptTemplate?.upiPayeeName ?? config.upiPayeeName).trim() : null,
         upiQrOnBillEnabled: config.receiptTemplate?.showUpiQr !== false,
         upiQrOnPosEnabled: config.upiQrOnPosEnabled !== false,
       };
@@ -916,10 +910,10 @@ function ConfigurationsContent() {
       const receiptTemplate = mergeReceiptTemplate({
         ...(existingPrintSettings.receiptTemplate || {}),
         ...(config.receiptTemplate || {}),
-        upiId: config.receiptTemplate?.upiId ?? config.upiId ?? '',
-        upiPayeeName: config.receiptTemplate?.upiPayeeName ?? config.upiPayeeName ?? '',
         showUpiQr: config.receiptTemplate?.showUpiQr !== false,
       });
+      delete receiptTemplate.upiId;
+      delete receiptTemplate.upiPayeeName;
       const printSettings = {
         ...existingPrintSettings,
         kotTemplate,

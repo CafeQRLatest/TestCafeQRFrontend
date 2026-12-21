@@ -401,8 +401,14 @@ export default function KotPrint({ order, onClose, onPrint, autoPrint = true, ki
             print_logo_cols: logoCols,
             print_logo_rows: logoRows,
             logo_base64: logoBase64 || (logoBitmap ? bitmapToPngBase64(logoBitmap, logoCols, logoRows) : null),
+            upi_id: cfg.upiId || '',
+            upi_payee_name: cfg.upiPayeeName || '',
             timezone: cfg.timezone || Cookies.get('timezone')
           });
+          if (typeof window !== 'undefined') {
+            localStorage.setItem('PRINT_UPI_ID', String(cfg.upiId || '').trim());
+            localStorage.setItem('PRINT_UPI_PAYEE_NAME', String(cfg.upiPayeeName || '').trim());
+          }
         }
       } catch (err) {
         if (err?.code !== 'OFFLINE_CACHE_MISS') {

@@ -91,8 +91,6 @@ function syncTemplateToLS(documentKey, template) {
   } else {
     localStorage.setItem(`${prefix}SHOW_REMARKS`, template.showRemarks !== false ? '1' : '0');
     localStorage.setItem(`${prefix}SHOW_UPI_QR`, template.showUpiQr !== false ? '1' : '0');
-    if (template.upiId !== undefined) localStorage.setItem('PRINT_UPI_ID', String(template.upiId || ''));
-    if (template.upiPayeeName !== undefined) localStorage.setItem('PRINT_UPI_PAYEE_NAME', String(template.upiPayeeName || ''));
   }
   localStorage.setItem(`${prefix}TITLE_FONT_SIZE`, template.titleFontSize || 'DOUBLE');
   localStorage.setItem(`${prefix}FONT_SIZE`, template.fontSize || 'NORMAL');
@@ -163,8 +161,6 @@ export async function ensurePrintTemplatesSynced(force = false) {
     localStorage.setItem('PRINT_SHOW_GST_BREAKDOWN', receipt.showGstBreakdown !== false ? '1' : '0');
     localStorage.setItem('PRINT_SHOW_REMARKS', receipt.showRemarks !== false ? '1' : '0');
     localStorage.setItem('PRINT_SHOW_UPI_QR', receipt.showUpiQr !== false ? '1' : '0');
-    if (receipt.upiId !== undefined) localStorage.setItem('PRINT_UPI_ID', String(receipt.upiId || ''));
-    if (receipt.upiPayeeName !== undefined) localStorage.setItem('PRINT_UPI_PAYEE_NAME', String(receipt.upiPayeeName || ''));
     localStorage.setItem('PRINT_KOT_SHOW_INSTRUCTIONS', kot.showInstructions !== false ? '1' : '0');
     localStorage.setItem('PRINT_KOT_SHOW_CREATED_BY', kot.showCreatedBy === true ? '1' : '0');
 

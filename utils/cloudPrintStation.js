@@ -228,6 +228,15 @@ function fallbackRestaurantProfile() {
 let cachedProfile = null;
 let cachedProfileAt = 0;
 
+export function invalidateRestaurantProfileCache() {
+  cachedProfile = null;
+  cachedProfileAt = 0;
+}
+
+if (isBrowser()) {
+  window.addEventListener('cafeqr-config-updated', invalidateRestaurantProfileCache);
+}
+
 export async function getRestaurantProfile() {
   const now = Date.now();
   if (cachedProfile && now - cachedProfileAt < 300000) {
@@ -282,9 +291,15 @@ export async function getRestaurantProfile() {
         print_logo_cols: logoCols,
         print_logo_rows: logoRows,
         logo_base64: logoBase64 || (logoBitmap ? bitmapToPngBase64(logoBitmap, logoCols, logoRows) : null),
+        upi_id: cfg.upiId || '',
+        upi_payee_name: cfg.upiPayeeName || '',
         timezone: cfg.timezone || Cookies.get('timezone'),
         posType: Cookies.get('posType')
       };
+      if (isBrowser()) {
+        window.localStorage.setItem('PRINT_UPI_ID', String(cfg.upiId || '').trim());
+        window.localStorage.setItem('PRINT_UPI_PAYEE_NAME', String(cfg.upiPayeeName || '').trim());
+      }
     } else {
       cachedProfile = fallbackRestaurantProfile();
       cachedProfile.timezone = Cookies.get('timezone');
@@ -402,6 +417,14 @@ async function printClaimedJob(job) {
     || normalized?.timezone;
   if (jobTz) {
     profile.timezone = jobTz;
+  }
+  const jobRestaurant = normalized?.payload?.restaurant;
+  if (jobRestaurant && (
+    Object.prototype.hasOwnProperty.call(jobRestaurant, 'upi_id') ||
+    Object.prototype.hasOwnProperty.call(jobRestaurant, 'upiId')
+  )) {
+    profile.upi_id = String(jobRestaurant.upi_id ?? jobRestaurant.upiId ?? '').trim();
+    profile.upi_payee_name = String(jobRestaurant.upi_payee_name ?? jobRestaurant.upiPayeeName ?? '').trim();
   }
 
   // Asynchronously ensure templates stay fresh in localStorage without blocking print

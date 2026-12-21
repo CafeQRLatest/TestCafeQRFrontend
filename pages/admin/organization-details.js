@@ -3,7 +3,8 @@ import { useAuth } from '../../context/AuthContext';
 import DashboardLayout from '../../components/DashboardLayout';
 import RoleGate from '../../components/RoleGate';
 import NiceSelect from '../../components/NiceSelect';
-import api from '../../utils/api';
+import api, { invalidateStaticCache } from '../../utils/api';
+import { invalidatePrintTemplateCache } from '../../utils/printTemplateSync';
 import { encryptOrgId } from '../../utils/tokenEncryption';
 import { 
   FaSave, FaCheckCircle, FaExclamationCircle, FaPlus, FaStore, 
@@ -86,7 +87,7 @@ export default function OrganizationDetailsPage() {
 }
 
 function OrganizationSettingsContent() {
-  const { logout, posType: clientPosType, user } = useAuth();
+  const { logout, posType: clientPosType, user, orgId: activeOrgId } = useAuth();
   const [organizations, setOrganizations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -245,6 +246,13 @@ function OrganizationSettingsContent() {
         setMsgType('success');
         setMessage(isNew ? "Branch created successfully!" : "Settings saved successfully!");
         const savedData = resp.data.data;
+        invalidateStaticCache('/configurations');
+        invalidatePrintTemplateCache();
+        if (typeof window !== 'undefined' && savedData?.id && savedData.id === activeOrgId) {
+          localStorage.setItem('PRINT_UPI_ID', String(savedData.upiId || '').trim());
+          localStorage.setItem('PRINT_UPI_PAYEE_NAME', String(savedData.upiPayeeName || '').trim());
+          window.dispatchEvent(new Event('cafeqr-config-updated'));
+        }
         fetchOrganizations();
         setSelectedOrg(savedData);
       } else {

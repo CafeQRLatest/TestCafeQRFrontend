@@ -115,8 +115,10 @@ export default function PaymentDialog({
   const [resolvedCustomerId, setResolvedCustomerId] = useState(null);
   const [onlineRefNo, setOnlineRefNo] = useState('');
   const isOnlineOrUpi = paymentMethod === 'ONLINE' || paymentMethod === 'UPI' || String(paymentMethod).toUpperCase().includes('UPI');
-  const effectiveUpiId = config?.upiId || (typeof window !== 'undefined' ? localStorage.getItem('PRINT_UPI_ID') : '') || '';
-  const effectiveUpiPayeeName = config?.upiPayeeName || (typeof window !== 'undefined' ? localStorage.getItem('PRINT_UPI_PAYEE_NAME') : '') || config?.restaurantName || 'Cafe QR';
+  const hasConfigUpiId = config != null && Object.prototype.hasOwnProperty.call(config, 'upiId');
+  const hasConfigUpiPayee = config != null && Object.prototype.hasOwnProperty.call(config, 'upiPayeeName');
+  const effectiveUpiId = (hasConfigUpiId ? config.upiId : (typeof window !== 'undefined' ? localStorage.getItem('PRINT_UPI_ID') : '')) || '';
+  const effectiveUpiPayeeName = (hasConfigUpiPayee ? config.upiPayeeName : (typeof window !== 'undefined' ? localStorage.getItem('PRINT_UPI_PAYEE_NAME') : '')) || config?.restaurantName || 'Cafe QR';
 
   // ─── Customer Selection State (New Sales only) ─────────────────────────────
   const [localCustomer, setLocalCustomer] = useState(null); // { id, name, phone } picked in dialog
@@ -1887,7 +1889,7 @@ export default function PaymentDialog({
                     <div style={{ fontSize: '18px', marginBottom: '2px' }}>💡</div>
                     <strong style={{ color: '#0369a1' }}>Direct UPI QR Code</strong>
                     <p style={{ margin: '4px 0 0 0', color: '#64748b', fontSize: '11px' }}>
-                      To display dynamic payment QR codes on this screen and print them on receipts, enter your UPI ID in <em>Settings &gt; Templates &amp; Paper</em>.
+                      To display dynamic payment QR codes on this screen and print them on receipts, enter your UPI ID in <em>Organization and Team &gt; Branch Management</em>.
                     </p>
                   </div>
                 )}

@@ -275,24 +275,32 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
 
                 {receiptTemplate.showUpiQr !== false && (
                   <div className="upi-qr-preview-section text-center" style={{ margin: '4px 0 2px 0' }}>
-                    <div style={{ fontSize: '11px', ...rb('boldUpiLabel'), letterSpacing: '0.5px', marginBottom: '3px' }}>
-                      SCAN & PAY VIA UPI
-                    </div>
-                    <div style={{ display: 'inline-block', padding: '3px', background: '#ffffff', border: '1px solid #000000' }}>
-                      <UpiQrCodeSvg
-                        value={buildUpiUri({
-                          upiId: receiptTemplate.upiId || config?.upiId || 'merchant@upi',
-                          payeeName: receiptTemplate.upiPayeeName || config?.upiPayeeName || 'Cafe QR',
-                          amount: 728.00,
-                          billRef: '1042',
-                          currencyCode: config?.currencyCode,
-                          currencyDecimals: config?.currencyDecimalPlaces,
-                        })}
-                        size={84}
-                        margin={1}
-                      />
-                    </div>
-                    <div className="receipt-divider" style={{ marginTop: '3px' }}>- - - - - - - - - - - - - - - - - - - -</div>
+                    {config?.upiId && String(config.upiId).includes('@') ? (
+                      <>
+                        <div style={{ fontSize: '11px', ...rb('boldUpiLabel'), letterSpacing: '0.5px', marginBottom: '3px' }}>
+                          SCAN & PAY VIA UPI
+                        </div>
+                        <div style={{ display: 'inline-block', padding: '3px', background: '#ffffff', border: '1px solid #000000' }}>
+                          <UpiQrCodeSvg
+                            value={buildUpiUri({
+                              upiId: config.upiId,
+                              payeeName: config?.upiPayeeName || config?.restaurantName || 'Cafe QR',
+                              amount: 728.00,
+                              billRef: '1042',
+                              currencyCode: config?.currencyCode,
+                              currencyDecimals: config?.currencyDecimalPlaces,
+                            })}
+                            size={84}
+                            margin={1}
+                          />
+                        </div>
+                        <div className="receipt-divider" style={{ marginTop: '3px' }}>- - - - - - - - - - - - - - - - - - - -</div>
+                      </>
+                    ) : (
+                      <div style={{ fontSize: '10px', color: '#64748b', padding: '4px 6px', border: '1px dashed #cbd5e1', borderRadius: '4px' }}>
+                        No UPI ID configured in Branch Management — QR code will not print on bills.
+                      </div>
+                    )}
                   </div>
                 )}
 
