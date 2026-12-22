@@ -100,8 +100,8 @@ export default function PaymentModal({
 
   if (!customer) return null;
 
-  // For bulk settlement, use balance OR totalCreditExtended as fallback
-  const customerBalance = Number(customer?.balance || customer?.totalCreditExtended || 0);
+  // For bulk settlement, use balance directly (0 is a valid settled balance)
+  const customerBalance = Number(customer?.balance ?? customer?.totalCreditExtended ?? 0);
 
   // For direct invoice payment, break out total vs amount due
   const invoiceTotal = invoice ? Number(invoice.total || invoice.grandTotal || invoice.amountDue || 0) : 0;

@@ -431,7 +431,7 @@ export default function useCreditSettlements() {
       }
     } else {
       // Bulk settlement — validate against customer overall balance
-      const customerBalance = Number(paymentCustomer.balance || paymentCustomer.totalCreditExtended || 0);
+      const customerBalance = Number(paymentCustomer.balance ?? paymentCustomer.totalCreditExtended ?? 0);
       const maxPayable = customerBalance > 0 ? customerBalance : 0;
       if (maxPayable === 0) return notify('error', 'This customer has no outstanding balance');
       if (amount > maxPayable) return notify('error', `Amount exceeds outstanding due of ${money(maxPayable)}`);
