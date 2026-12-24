@@ -42,6 +42,7 @@ export function computePurchaseOrderTotals(doc = {}, lines = [], decimals = 2) {
   const headerGross = d.totalAmount ?? d.total_amount;
   const headerDisc = d.totalDiscountAmount ?? d.total_discount_amount;
   const headerTax = d.totalTaxAmount ?? d.total_tax_amount ?? d.taxAmount ?? d.tax_amount;
+  const headerRoundOff = d.billRoundOff ?? d.bill_round_off;
 
   const gross = has(headerGross) && (num(headerGross) > 0 || ls.length === 0) ? num(headerGross) : lineGross;
   const discount = has(headerDisc) ? num(headerDisc) : lineDisc;
@@ -50,9 +51,11 @@ export function computePurchaseOrderTotals(doc = {}, lines = [], decimals = 2) {
   const subtotal = roundTo(gross - discount, decimals);
   const expected = roundTo(subtotal + tax, decimals);
   const storedGrand = num(d.grandTotal ?? d.grand_total);
-  const grandTotal = storedGrand > 0 ? storedGrand : expected;
+  const grandTotal = storedGrand > 0 ? storedGrand : roundTo(expected + (has(headerRoundOff) ? num(headerRoundOff) : 0), decimals);
 
-  let roundOff = roundTo(grandTotal - expected, decimals);
+  let roundOff = has(headerRoundOff) && num(headerRoundOff) !== 0
+    ? roundTo(num(headerRoundOff), decimals)
+    : roundTo(grandTotal - expected, decimals);
   if (Math.abs(roundOff) < 0.5 / Math.pow(10, decimals)) roundOff = 0;
 
   return {

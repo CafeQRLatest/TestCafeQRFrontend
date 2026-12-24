@@ -48,7 +48,9 @@ export const blankPO = (timezone) => {
   description:    '',
   lines:          [],
   totalAmount:    0,
+  totalDiscountAmount: 0,
   totalTaxAmount: 0,
+  billRoundOff:   0,
   grandTotal:     0,
   };
 };
@@ -190,15 +192,17 @@ export function usePurchaseOrders() {
     setTimeout(() => setMessage(null), 3500);
   }, []);
 
-  const calcTotals = useCallback((lines) => {
+  const calcTotals = useCallback((lines, billRoundOff = 0) => {
     const totalAmount    = lines.reduce((s, l) => s + (parseFloat(l.quantity) || 0) * (parseFloat(l.unitPrice) || 0), 0);
     const totalDiscountAmount = lines.reduce((s, l) => s + (parseFloat(l.discountAmount) || 0), 0);
     const totalTaxAmount = lines.reduce((s, l) => s + (parseFloat(l.taxAmount) || 0), 0);
-    const grandTotal     = lines.reduce((s, l) => s + (parseFloat(l.lineTotal) || 0), 0);
+    const ro             = parseFloat(billRoundOff) || 0;
+    const grandTotal     = lines.reduce((s, l) => s + (parseFloat(l.lineTotal) || 0), 0) + ro;
     return {
       totalAmount:         +totalAmount.toFixed(currencyDecimals),
       totalDiscountAmount: +totalDiscountAmount.toFixed(currencyDecimals),
       totalTaxAmount:      +totalTaxAmount.toFixed(currencyDecimals),
+      billRoundOff:        +ro.toFixed(currencyDecimals),
       grandTotal:          +grandTotal.toFixed(currencyDecimals),
     };
   }, [currencyDecimals]);
@@ -388,7 +392,7 @@ export function usePurchaseOrders() {
       lineTotal:      initialUnitPrice,
     });
     const lines = [line, ...po.lines];
-    setPo(p => ({ ...p, lines, ...calcTotals(lines) }));
+    setPo(p => ({ ...p, lines, ...calcTotals(lines, p.billRoundOff) }));
     setProductSearch('');
     setShowSuggestions(false);
     setErrors(prev => {
@@ -401,14 +405,14 @@ export function usePurchaseOrders() {
   const updateLine = useCallback((idx, field, val) => {
     setPo(p => {
       const lines = p.lines.map((l, i) => i === idx ? recalcLine({ ...l, [field]: val }) : l);
-      return { ...p, lines, ...calcTotals(lines) };
+      return { ...p, lines, ...calcTotals(lines, p.billRoundOff) };
     });
   }, [recalcLine, calcTotals]);
 
   const removeLine = useCallback((idx) => {
     setPo(p => {
       const lines = p.lines.filter((_, i) => i !== idx);
-      return { ...p, lines, ...calcTotals(lines) };
+      return { ...p, lines, ...calcTotals(lines, p.billRoundOff) };
     });
   }, [calcTotals]);
 
@@ -512,6 +516,7 @@ export function usePurchaseOrders() {
         totalAmount: parseFloat(po.totalAmount) || 0,
         totalDiscountAmount: parseFloat(po.totalDiscountAmount) || 0,
         totalTaxAmount: parseFloat(po.totalTaxAmount) || 0,
+        billRoundOff: parseFloat(po.billRoundOff) || 0,
         grandTotal: parseFloat(po.grandTotal) || 0,
         lines: po.lines.map((l) => {
           const prod = products.find(p => String(p.id) === String(l.productId || l.id));
@@ -583,7 +588,7 @@ export function usePurchaseOrders() {
       const prod = products.find(p => String(p.id) === String(pId));
       const prec = uomPrecisionOf(l) || uomPrecisionOf(prod);
       const uom = l.unitOfMeasure || prod?.uomName || prod?.unitOfMeasure || 'units';
-      return recalcLine({
+      const base = {
         productId:      pId,
         variantId:      l.variantId || null,
         productName:    l.productName || prod?.name || 'Unknown Item',
@@ -599,7 +604,9 @@ export function usePurchaseOrders() {
         discountAmount: parseFloat(l.discountAmount ?? 0),
         taxAmount:      parseFloat(l.taxAmount ?? 0),
         lineTotal:      parseFloat(l.lineTotal ?? 0),
-      });
+      };
+      // Preserve saved bill-reconciled taxAmount/lineTotal instead of overwriting on load
+      return (l.lineTotal !== undefined && l.lineTotal !== null) ? base : recalcLine(base);
     });
 
     const isCredit = (fullOrder.paymentMethod || '').toUpperCase() === 'CREDIT' || (fullOrder.paymentStatus || '').toUpperCase() === 'PENDING';
@@ -621,7 +628,9 @@ export function usePurchaseOrders() {
       description:   fullOrder.description || '',
       lines:         loadedLines,
       totalAmount:    parseFloat(fullOrder.totalAmount || 0),
+      totalDiscountAmount: parseFloat(fullOrder.totalDiscountAmount || 0),
       totalTaxAmount: parseFloat(fullOrder.totalTaxAmount || 0),
+      billRoundOff:   parseFloat(fullOrder.billRoundOff ?? fullOrder.roundOffAmount ?? 0),
       grandTotal:     parseFloat(fullOrder.grandTotal || 0),
     });
 

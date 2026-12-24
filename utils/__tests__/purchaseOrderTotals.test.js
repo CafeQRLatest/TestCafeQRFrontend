@@ -64,6 +64,22 @@ describe('computePurchaseOrderTotals', () => {
     expect(t.roundOff).toBe(0);
     expect(t.grandTotal).toBe(1000);
   });
+
+  it('preserves persisted billRoundOff (0.02) for FTX-B2B/94 exact grandTotal 5836.94', () => {
+    const t = computePurchaseOrderTotals({
+      totalAmount: 6176.36,
+      totalDiscountAmount: 617.40,
+      totalTaxAmount: 277.96,
+      billRoundOff: 0.02,
+      grandTotal: 5836.94,
+    }, [], 2);
+    expect(t.gross).toBeCloseTo(6176.36, 2);
+    expect(t.discount).toBeCloseTo(617.40, 2);
+    expect(t.subtotal).toBeCloseTo(5558.96, 2);
+    expect(t.tax).toBeCloseTo(277.96, 2);
+    expect(t.roundOff).toBeCloseTo(0.02, 2);
+    expect(t.grandTotal).toBeCloseTo(5836.94, 2);
+  });
 });
 
 describe('isPurchaseDocument', () => {

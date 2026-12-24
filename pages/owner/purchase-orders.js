@@ -129,6 +129,7 @@ function PurchaseContent() {
       totalAmount: scannedData.subtotal || 0,
       totalDiscountAmount: scannedData.totalDiscountAmount || 0,
       totalTaxAmount: scannedData.taxTotal || 0,
+      billRoundOff: scannedData.billRoundOff || 0,
       grandTotal: scannedData.grandTotal || 0,
     }));
     setStep(2);
@@ -751,6 +752,7 @@ function PurchaseContent() {
           onApplyToPo={handleApplyScannedBill}
           onDirectCompleted={handleDirectCompleted}
           onProductsCreated={reloadProducts}
+          onVendorsCreated={reloadVendors}
           toast={toast}
         />
 
@@ -821,6 +823,7 @@ function PurchaseContent() {
           onApplyToPo={handleApplyScannedBill}
           onDirectCompleted={handleDirectCompleted}
           onProductsCreated={reloadProducts}
+          onVendorsCreated={reloadVendors}
           toast={toast}
         />
 

@@ -4,8 +4,9 @@ import { isVendorActive } from '../../hooks/usePurchaseOrders';
 import {
   FaCamera, FaUpload, FaCheck, FaTimes, FaWarehouse, FaUserTie,
   FaCalendarAlt, FaHashtag, FaRobot, FaMagic, FaExchangeAlt,
-  FaPlus, FaTrash, FaCheckCircle, FaExclamationTriangle, FaSearch,
-  FaFileInvoiceDollar, FaLayerGroup, FaArrowRight, FaSpinner, FaEye, FaLock
+  FaPlus, FaMinus, FaTrash, FaCheckCircle, FaExclamationTriangle, FaSearch,
+  FaFileInvoiceDollar, FaLayerGroup, FaArrowRight, FaSpinner, FaEye, FaLock,
+  FaChevronDown, FaChevronUp
 } from 'react-icons/fa';
 import api from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
@@ -20,7 +21,13 @@ import {
   toLocalInputValue,
   parseBillDate,
   resolveBillUom,
+  inferUomPrecision,
+  clampVendorPayload,
+  matchVendorSmart,
 } from '../../utils/billScanMatching';
+import { matchVendorName } from '../../utils/purchaseImportParser';
+
+const MANAGER_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'MANAGER']);
 
 
 const trimPriceSuffix = (name) => {
@@ -79,10 +86,12 @@ export default function PurchaseBillScanModal({
   onApplyToPo,
   onDirectCompleted,
   onProductsCreated,
+  onVendorsCreated,
   toast = () => { },
 }) {
   const currencyDecimals = useCurrencyDecimals();
-  const { timezone } = useAuth();
+  const { timezone, userRole, orgId } = useAuth();
+  const canProvisionCatalog = MANAGER_ROLES.has(String(userRole || '').toUpperCase());
   const [step, setStep] = useState('upload'); // 'upload' | 'scanning' | 'review' | 'saving'
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -98,14 +107,26 @@ export default function PurchaseBillScanModal({
     noticeTimer.current = setTimeout(() => setNotice(null), 5000);
   };
   useEffect(() => () => clearTimeout(noticeTimer.current), []);
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e) => { if (e.key === 'Escape' && step !== 'saving') handleCloseModal(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   // Bill Header Data
+  const [localVendors, setLocalVendors] = useState(vendors);
+  useEffect(() => { setLocalVendors(vendors); }, [vendors]);
   const [selectedVendorId, setSelectedVendorId] = useState('');
+  const [vendorDraft, setVendorDraft] = useState({ name: '', contactPerson: '', phone: '', email: '', gstin: '', address: '' });
+  const [vendorDirty, setVendorDirty] = useState(false);
+  const [showVendorDetails, setShowVendorDetails] = useState(false);
   const [selectedWarehouseId, setSelectedWarehouseId] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [purchaseDate, setPurchaseDate] = useState(() => (timezone ? getLocalISOString(timezone) : toLocalInputValue(new Date())));
   const [detectedSupplierName, setDetectedSupplierName] = useState('');
-  const [rawBillTotals, setRawBillTotals] = useState({ subtotal: 0, taxTotal: 0, grandTotal: 0 });
+  const [billRoundOff, setBillRoundOff] = useState(0);
+  const [rawBillTotals, setRawBillTotals] = useState({ subtotal: 0, discountTotal: 0, taxableTotal: 0, taxTotal: 0, roundOff: 0, grandTotal: 0 });
 
   // Bill Items Data
   const [billItems, setBillItems] = useState([]);
@@ -140,13 +161,57 @@ export default function PurchaseBillScanModal({
   // Options for Dropdowns
   const vendorOptions = useMemo(() => {
     return [
-      { value: '', label: 'Select Supplier / Vendor...' },
-      ...vendors.filter(isVendorActive).map(v => ({
+      { value: '', label: '+ Create New / Select Supplier...' },
+      ...localVendors.filter(isVendorActive).map(v => ({
         value: String(v.id),
         label: v.name || v.businessName || 'Unnamed Vendor'
       }))
     ];
-  }, [vendors]);
+  }, [localVendors]);
+
+  const resetModalState = () => {
+    setStep('upload');
+    setFile(null);
+    setPreview(null);
+    setError(null);
+    setNotice(null);
+    setSelectedVendorId('');
+    setVendorDraft({ name: '', contactPerson: '', phone: '', email: '', gstin: '', address: '' });
+    setVendorDirty(false);
+    setShowVendorDetails(false);
+    setInvoiceNumber('');
+    setDetectedSupplierName('');
+    setBillRoundOff(0);
+    setRawBillTotals({ subtotal: 0, discountTotal: 0, taxableTotal: 0, taxTotal: 0, roundOff: 0, grandTotal: 0 });
+    setBillItems([]);
+  };
+
+  const handleCloseModal = () => {
+    if (step === 'saving') return;
+    resetModalState();
+    onClose();
+  };
+
+  const handleVendorDropdownChange = (id) => {
+    setSelectedVendorId(id);
+    if (!id) return;
+    const found = localVendors.find(v => String(v.id) === String(id));
+    if (found) {
+      setVendorDraft(prev => ({
+        name: prev.name || found.name || '',
+        contactPerson: prev.contactPerson || found.contactPerson || '',
+        phone: prev.phone || found.phone || '',
+        email: prev.email || found.email || '',
+        gstin: prev.gstin || found.gstin || '',
+        address: prev.address || found.address || '',
+      }));
+    }
+  };
+
+  const updateVendorField = (field, val) => {
+    setVendorDirty(true);
+    setVendorDraft(prev => ({ ...prev, [field]: val }));
+  };
 
   const warehouseOptions = useMemo(() => {
     return [
@@ -247,21 +312,37 @@ export default function PurchaseBillScanModal({
 
       const data = json.data || {};
 
-      // Match vendor if possible
-      setDetectedSupplierName(data.supplierName || '');
-      if (data.supplierName) {
-        const sKey = normalizeKey(data.supplierName);
-        const matchedVendor = vendors.filter(isVendorActive).find(v => {
-          const vKey = normalizeKey(v.name || v.businessName || '');
-          return vKey && (sKey.includes(vKey) || vKey.includes(sKey));
+      // Match vendor by GSTIN -> phone -> normalized name and pre-fill editable vendor fields
+      const extractedVendor = {
+        name: cleanStr(data.supplierName),
+        contactPerson: cleanStr(data.supplierContactPerson),
+        phone: cleanStr(data.supplierPhone),
+        email: cleanStr(data.supplierEmail),
+        gstin: cleanStr(data.supplierGstin),
+        address: cleanStr(data.supplierAddress),
+      };
+      setDetectedSupplierName(extractedVendor.name);
+      const matchedVendor = matchVendorSmart(extractedVendor, localVendors.filter(isVendorActive), matchVendorName);
+      if (matchedVendor) {
+        setSelectedVendorId(String(matchedVendor.id));
+        setVendorDraft({
+          name: extractedVendor.name || matchedVendor.name || '',
+          contactPerson: extractedVendor.contactPerson || matchedVendor.contactPerson || '',
+          phone: extractedVendor.phone || matchedVendor.phone || '',
+          email: extractedVendor.email || matchedVendor.email || '',
+          gstin: extractedVendor.gstin || matchedVendor.gstin || '',
+          address: extractedVendor.address || matchedVendor.address || '',
         });
-        if (matchedVendor) {
-          setSelectedVendorId(String(matchedVendor.id));
-        }
+        setShowVendorDetails(Boolean(extractedVendor.phone || extractedVendor.email || extractedVendor.gstin || extractedVendor.address));
+      } else {
+        setSelectedVendorId('');
+        setVendorDraft(extractedVendor);
+        setShowVendorDetails(Boolean(extractedVendor.name || extractedVendor.phone || extractedVendor.email || extractedVendor.gstin || extractedVendor.address));
       }
+      setVendorDirty(false);
 
       // Invoice # & Date
-      if (data.invoiceNumber) setInvoiceNumber(data.invoiceNumber);
+      setInvoiceNumber(data.invoiceNumber || '');
       if (data.invoiceDate) {
         const parsedD = parseBillDate(data.invoiceDate);
         if (parsedD) {
@@ -269,17 +350,31 @@ export default function PurchaseBillScanModal({
         }
       }
 
+      const detectedRoundOff = Number.isFinite(Number(data.roundOff)) ? Number(data.roundOff) : 0;
+      setBillRoundOff(detectedRoundOff);
       setRawBillTotals({
         subtotal: data.subtotal || 0,
+        discountTotal: data.discountTotal || 0,
+        taxableTotal: data.taxableTotal || data.subtotal || 0,
         taxTotal: data.taxTotal || 0,
+        roundOff: detectedRoundOff,
         grandTotal: data.grandTotal || 0,
       });
 
-      // Align Line Items
+      // Align Line Items keeping exact normalized discount/tax/lineTotal from invoice
       setScanProgressText('Aligning with branch products and ingredients...');
       const alignedLines = (data.items || []).map((it, idx) => {
         const cleanItemName = trimPriceSuffix(it.name) || trimPriceSuffix(it.rawName) || it.name || `Item ${idx + 1}`;
         const { matchedProduct, isIngredient, confidence } = matchWithBranch({ ...it, name: cleanItemName }, products);
+        const qty = Number(it.quantity) || 1;
+        const unitPrice = it.unitPrice > 0 ? Number(it.unitPrice) : '';
+        const discAmt = Number(it.discountAmount) || 0;
+        const taxRate = Number(it.taxRate) || 0;
+        const taxAmt = Number(it.taxAmount) || 0;
+        const sub = (Number(unitPrice) || 0) * qty - discAmt;
+        const lineTotal = Number.isFinite(Number(it.lineTotal)) && Number(it.lineTotal) > 0
+          ? Number(it.lineTotal)
+          : +(sub + taxAmt).toFixed(currencyDecimals);
 
         return {
           id: `line_${idx}_${Date.now()}`,
@@ -290,7 +385,7 @@ export default function PurchaseBillScanModal({
           productName: matchedProduct ? matchedProduct.name : cleanItemName,
           isIngredient: isIngredient,
           confidence: confidence,
-          quantity: it.quantity || 1,
+          quantity: qty,
           ...(() => {
             // A mapped product keeps its own UOM; otherwise the printed unit is mapped to the UOM master
             if (matchedProduct) {
@@ -304,9 +399,11 @@ export default function PurchaseBillScanModal({
               invoiceUnit: res.invoiceUnit,
             };
           })(),
-          unitPrice: it.unitPrice > 0 ? it.unitPrice : '', // blank = price not read; user must enter it
-          taxRate: it.taxRate || 0,
-          lineTotal: it.lineTotal || (it.quantity * it.unitPrice),
+          unitPrice, // blank = price not read; user must enter it
+          discountAmount: +discAmt.toFixed(currencyDecimals),
+          taxRate,
+          taxAmount: +taxAmt.toFixed(currencyDecimals),
+          lineTotal: +lineTotal.toFixed(currencyDecimals),
           oldCostPrice: matchedProduct?.costPrice || 0,
           currentStock: matchedProduct ? (warehouseStock[matchedProduct.id] ?? '—') : '—',
         };
@@ -378,12 +475,15 @@ export default function PurchaseBillScanModal({
       } else if (field === 'billName') {
         updated.productName = val;
       }
-      if (field === 'quantity' || field === 'unitPrice' || field === 'taxRate') {
+      if (field === 'quantity' || field === 'unitPrice' || field === 'taxRate' || field === 'discountAmount') {
         const q = parseFloat(field === 'quantity' ? val : updated.quantity) || 0;
         const p = parseFloat(field === 'unitPrice' ? val : updated.unitPrice) || 0;
+        const d = parseFloat(field === 'discountAmount' ? val : updated.discountAmount) || 0;
         const t = parseFloat(field === 'taxRate' ? val : updated.taxRate) || 0;
-        const sub = q * p;
-        updated.lineTotal = +(sub + (sub * t / 100)).toFixed(currencyDecimals);
+        const sub = Math.max(0, q * p - d);
+        const taxAmt = +(sub * t / 100).toFixed(currencyDecimals);
+        updated.taxAmount = taxAmt;
+        updated.lineTotal = +(sub + taxAmt).toFixed(currencyDecimals);
       }
       return updated;
     }));
@@ -471,9 +571,13 @@ export default function PurchaseBillScanModal({
       isIngredient: true,
       confidence: 'NEW',
       quantity: 1,
-      unitOfMeasure: 'units',
+      unitOfMeasure: '',
+      uomMatched: false,
+      invoiceUnit: '',
       unitPrice: '',
+      discountAmount: 0,
       taxRate: 0,
+      taxAmount: 0,
       lineTotal: 0,
       oldCostPrice: 0,
       currentStock: '—'
@@ -481,19 +585,111 @@ export default function PurchaseBillScanModal({
     setBillItems(prev => [...prev, newLine]);
   };
 
-  // Calculated totals
+  // Simple PurchaseForm-parity totals + exact discount/tax/billRoundOff
   const calculatedTotals = useMemo(() => {
     const active = billItems.filter(l => l.selected);
     const subtotal = active.reduce((s, l) => s + (parseFloat(l.quantity) || 0) * (parseFloat(l.unitPrice) || 0), 0);
-    const grandTotal = active.reduce((s, l) => s + (parseFloat(l.lineTotal) || 0), 0);
-    const taxTotal = grandTotal - subtotal;
+    const totalDiscountAmount = active.reduce((s, l) => s + (parseFloat(l.discountAmount) || 0), 0);
+    const taxTotal = active.reduce((s, l) => s + (parseFloat(l.taxAmount) || 0), 0);
+    const lineSum = active.reduce((s, l) => s + (parseFloat(l.lineTotal) || 0), 0);
+    const ro = parseFloat(billRoundOff) || 0;
+    const grandTotal = lineSum + ro;
     return {
       subtotal: +subtotal.toFixed(currencyDecimals),
+      totalDiscountAmount: +totalDiscountAmount.toFixed(currencyDecimals),
       taxTotal: +Math.max(0, taxTotal).toFixed(currencyDecimals),
+      billRoundOff: +ro.toFixed(currencyDecimals),
       grandTotal: +grandTotal.toFixed(currencyDecimals),
       count: active.length
     };
-  }, [billItems]);
+  }, [billItems, billRoundOff, currencyDecimals]);
+
+  // Save/update vendor details in that client's DB on confirmation (non-destructive merge)
+  const syncVendorRecord = async () => {
+    const activeOrg = orgId || (typeof window !== 'undefined' ? localStorage.getItem('pos_org_id') : null);
+    const existing = selectedVendorId ? localVendors.find(v => String(v.id) === String(selectedVendorId)) : null;
+
+    if (existing) {
+      const hasBlankFill =
+        (cleanStr(vendorDraft.contactPerson) && !cleanStr(existing.contactPerson)) ||
+        (cleanStr(vendorDraft.phone) && !cleanStr(existing.phone)) ||
+        (cleanStr(vendorDraft.email) && !cleanStr(existing.email)) ||
+        (cleanStr(vendorDraft.gstin) && !cleanStr(existing.gstin)) ||
+        (cleanStr(vendorDraft.address) && !cleanStr(existing.address));
+      if (hasBlankFill || vendorDirty) {
+        setScanProgressText(`Updating supplier "${existing.name}"...`);
+        const res = await api.put(`/api/v1/purchasing/vendors/${existing.id}`, clampVendorPayload(vendorDraft, existing));
+        const saved = res.data?.data;
+        if (saved?.id) {
+          setLocalVendors(prev => prev.map(v => (String(v.id) === String(saved.id) ? saved : v)));
+          if (onVendorsCreated) await onVendorsCreated();
+        }
+      }
+      return String(existing.id);
+    }
+
+    if (!cleanStr(vendorDraft.name)) {
+      return '';
+    }
+
+    setScanProgressText(`Saving supplier "${cleanStr(vendorDraft.name)}"...`);
+    const res = await api.post('/api/v1/purchasing/vendors', {
+      ...clampVendorPayload(vendorDraft, null),
+      orgId: activeOrg || null,
+    });
+    const created = res.data?.data;
+    if (created?.id) {
+      setLocalVendors(prev => [...prev, created]);
+      setSelectedVendorId(String(created.id));
+      if (onVendorsCreated) await onVendorsCreated();
+      return String(created.id);
+    }
+    return '';
+  };
+
+  // Auto-create missing bill UOMs (manager+ roles) with precision inferred from decimal quantities (0-4)
+  const ensureUomsExist = async (activeLines) => {
+    const missingMap = new Map();
+    for (const l of activeLines) {
+      if (l.uomMatched || isMappedLine(l)) continue;
+      const unitLabel = cleanStr(l.unitOfMeasure || l.invoiceUnit);
+      if (!unitLabel) continue;
+      const check = resolveBillUom(unitLabel, uoms);
+      if (!check.matched) {
+        const key = unitLabel.toUpperCase();
+        if (!missingMap.has(key)) missingMap.set(key, { name: unitLabel, qtys: [] });
+        missingMap.get(key).qtys.push(l.quantity);
+      }
+    }
+    if (missingMap.size === 0 || !canProvisionCatalog) return activeLines;
+
+    const createdByKey = new Map();
+    const added = [];
+    for (const [key, entry] of missingMap.entries()) {
+      const precision = inferUomPrecision(entry.qtys);
+      setScanProgressText(`Creating unit "${entry.name}" (decimal places: ${precision})...`);
+      const res = await api.post('/api/v1/products/uoms', {
+        name: entry.name.slice(0, 50),
+        shortName: entry.name.slice(0, 20),
+        uomPrecision: precision,
+        isActive: true,
+      });
+      if (res.data?.success && res.data.data?.id) {
+        createdByKey.set(key, res.data.data);
+        added.push(res.data.data);
+      }
+    }
+    if (added.length > 0) setUoms(prev => [...prev, ...added]);
+
+    return activeLines.map(l => {
+      if (l.uomMatched || isMappedLine(l)) return l;
+      const unitLabel = cleanStr(l.unitOfMeasure || l.invoiceUnit);
+      const created = createdByKey.get(unitLabel.toUpperCase());
+      return created
+        ? { ...l, unitOfMeasure: created.name, uomPrecision: created.uomPrecision ?? 0, uomMatched: true }
+        : l;
+    });
+  };
 
   // Helper to ensure any __NEW__ items are auto-created in database and have real UUIDs
   const ensureProductsExist = async (linesToEnsure) => {
@@ -518,9 +714,13 @@ export default function PurchaseBillScanModal({
       return preMatched;
     }
 
+    if (!canProvisionCatalog) {
+      throw new Error(`${newLines.length} new item(s) need ADMIN or MANAGER permission to create in Catalog. Map them to existing products first.`);
+    }
+
     setScanProgressText(`Provisioning ${newLines.length} new items in catalog...`);
 
-    // One create request per distinct name
+    // One create request per distinct name — Q1 Option A: NEVER fabricate selling price from cost!
     const uniqueMap = new Map();
     for (const line of newLines) {
       const name = cleanStr(line.productName || line.billName || 'Purchase Item');
@@ -528,14 +728,18 @@ export default function PurchaseBillScanModal({
       if (!uniqueMap.has(key)) {
         uniqueMap.set(key, {
           name,
+          category: { name: 'General' },
           // Sent by name: the server resolves it to the configured UOM
           uom: line.unitOfMeasure ? { name: line.unitOfMeasure } : undefined,
-          price: line.isIngredient ? 0 : (parseFloat(line.unitPrice) || 0),
+          price: 0,
+          mrp: 0,
           costPrice: parseFloat(line.unitPrice) || 0,
           isIngredient: Boolean(line.isIngredient),
+          isPackagedGood: !line.isIngredient,
           // Ingredient status is carried by isIngredient only; productType is a food type (VEG, NON_VEG, EGG)
-          productType: 'VEG',
+          productType: line.isIngredient ? 'VEG' : 'GENERAL',
           taxRate: parseFloat(line.taxRate) || 0,
+          purchaseTaxRate: parseFloat(line.taxRate) || 0,
           isActive: true,
           isAvailable: true,
         });
@@ -583,9 +787,9 @@ export default function PurchaseBillScanModal({
     });
   };
 
-  // Lines that would create a product need a UOM from Product Management
+  // Lines that would create a product need a UOM (auto-created for manager+ if bill printed one)
   const lineMissingUom = (lines) => lines.find(l =>
-    !l.uomMatched && !(l.productId && l.productId !== '__NEW__')
+    !l.uomMatched && !(l.productId && l.productId !== '__NEW__') && (!canProvisionCatalog || !cleanStr(l.unitOfMeasure || l.invoiceUnit))
   );
 
   // A selected line with a blank / non-numeric price must not be silently treated as 0.
@@ -600,8 +804,6 @@ export default function PurchaseBillScanModal({
       notify('Please select at least one item from the bill', 'error');
       return;
     }
-    // No price check here: the PO form can be saved as a draft without prices.
-    // The form enforces prices when the order is confirmed or completed.
     const missingUom = lineMissingUom(activeLines);
     if (missingUom) {
       notify(`Choose a UOM for "${missingUom.billName}" (bill unit: ${missingUom.invoiceUnit || 'not printed'})`, 'error');
@@ -612,7 +814,9 @@ export default function PurchaseBillScanModal({
     setError(null);
 
     try {
-      const resolvedLines = await ensureProductsExist(activeLines);
+      const resolvedVendorId = await syncVendorRecord();
+      const uomReadyLines = await ensureUomsExist(activeLines);
+      const resolvedLines = await ensureProductsExist(uomReadyLines);
 
       // Verify all lines have a valid productId
       const unresolved = resolvedLines.find(l => !l.productId || l.productId === '__NEW__');
@@ -623,9 +827,10 @@ export default function PurchaseBillScanModal({
       const poLines = resolvedLines.map(l => {
         const q = parseFloat(l.quantity) || 0;
         const p = parseFloat(l.unitPrice) || 0;
+        const d = parseFloat(l.discountAmount) || 0;
         const t = parseFloat(l.taxRate) || 0;
-        const sub = q * p;
-        const taxAmt = +(sub * t / 100).toFixed(currencyDecimals);
+        const taxAmt = Number.isFinite(parseFloat(l.taxAmount)) ? parseFloat(l.taxAmount) : +((Math.max(0, q * p - d)) * t / 100).toFixed(currencyDecimals);
+        const lineTotal = Number.isFinite(parseFloat(l.lineTotal)) ? parseFloat(l.lineTotal) : +(Math.max(0, q * p - d) + taxAmt).toFixed(currencyDecimals);
 
         return {
           productId: l.productId,
@@ -636,14 +841,14 @@ export default function PurchaseBillScanModal({
           unitPrice: Number.isFinite(parseFloat(l.unitPrice)) ? p : '',
           unitOfMeasure: l.unitOfMeasure,
           taxRate: t,
-          taxAmount: taxAmt,
-          discountAmount: 0,
-          lineTotal: +(sub + taxAmt).toFixed(currencyDecimals),
+          taxAmount: +taxAmt.toFixed(currencyDecimals),
+          discountAmount: +d.toFixed(currencyDecimals),
+          lineTotal: +lineTotal.toFixed(currencyDecimals),
         };
       });
 
       onApplyToPo({
-        vendorId: selectedVendorId,
+        vendorId: resolvedVendorId || selectedVendorId,
         warehouseId: selectedWarehouseId,
         orderDate: purchaseDate,
         reference: invoiceNumber,
@@ -652,6 +857,7 @@ export default function PurchaseBillScanModal({
       });
 
       toast(`✅ Loaded ${poLines.length} items from bill into Purchase Order!`, 'success');
+      resetModalState();
       onClose();
     } catch (err) {
       console.error('Error preparing lines for Purchase Order:', err);
@@ -665,8 +871,8 @@ export default function PurchaseBillScanModal({
   // Option B: Direct Save & Complete via Existing PO API
   const handleDirectComplete = async () => {
     const activeLines = billItems.filter(l => l.selected);
-    if (!selectedVendorId) {
-      notify('Please select a Supplier / Vendor', 'error');
+    if (!selectedVendorId && !cleanStr(vendorDraft.name)) {
+      notify('Please select or enter a Supplier / Vendor name', 'error');
       return;
     }
     if (!selectedWarehouseId) {
@@ -692,7 +898,12 @@ export default function PurchaseBillScanModal({
     setError(null);
 
     try {
-      const resolvedLines = await ensureProductsExist(activeLines);
+      const resolvedVendorId = await syncVendorRecord();
+      if (!resolvedVendorId) {
+        throw new Error('Please select or enter a valid Supplier / Vendor name.');
+      }
+      const uomReadyLines = await ensureUomsExist(activeLines);
+      const resolvedLines = await ensureProductsExist(uomReadyLines);
 
       const unresolved = resolvedLines.find(l => !l.productId || l.productId === '__NEW__');
       if (unresolved) {
@@ -702,9 +913,10 @@ export default function PurchaseBillScanModal({
       const poLines = resolvedLines.map(l => {
         const q = parseFloat(l.quantity) || 0;
         const p = parseFloat(l.unitPrice) || 0;
+        const d = parseFloat(l.discountAmount) || 0;
         const t = parseFloat(l.taxRate) || 0;
-        const sub = q * p;
-        const taxAmt = +(sub * t / 100).toFixed(currencyDecimals);
+        const taxAmt = Number.isFinite(parseFloat(l.taxAmount)) ? parseFloat(l.taxAmount) : +((Math.max(0, q * p - d)) * t / 100).toFixed(currencyDecimals);
+        const lineTotal = Number.isFinite(parseFloat(l.lineTotal)) ? parseFloat(l.lineTotal) : +(Math.max(0, q * p - d) + taxAmt).toFixed(currencyDecimals);
 
         return {
           productId: l.productId,
@@ -713,14 +925,14 @@ export default function PurchaseBillScanModal({
           unitPrice: p,
           unitOfMeasure: l.unitOfMeasure,
           taxRate: t,
-          taxAmount: taxAmt,
-          discountAmount: 0,
-          lineTotal: +(sub + taxAmt).toFixed(currencyDecimals),
+          taxAmount: +taxAmt.toFixed(currencyDecimals),
+          discountAmount: +d.toFixed(currencyDecimals),
+          lineTotal: +lineTotal.toFixed(currencyDecimals),
         };
       });
 
       const payload = {
-        vendorId: selectedVendorId,
+        vendorId: resolvedVendorId,
         warehouseId: selectedWarehouseId,
         // purchaseDate is a business-timezone wall-clock string; convert to the true UTC instant.
         orderDate: businessTimeToUtc(purchaseDate, timezone) || new Date().toISOString(),
@@ -729,10 +941,12 @@ export default function PurchaseBillScanModal({
         paymentStatus: 'PAID',
         paymentMethod: 'CASH',
         reference: invoiceNumber || undefined,
-        description: `Scanned from bill: ${invoiceNumber || detectedSupplierName || 'Supplier Bill'}`,
+        description: `Scanned from bill: ${invoiceNumber || vendorDraft.name || detectedSupplierName || 'Supplier Bill'}`,
         lines: poLines,
         totalAmount: calculatedTotals.subtotal,
+        totalDiscountAmount: calculatedTotals.totalDiscountAmount,
         totalTaxAmount: calculatedTotals.taxTotal,
+        billRoundOff: calculatedTotals.billRoundOff,
         grandTotal: calculatedTotals.grandTotal
       };
 
@@ -741,6 +955,7 @@ export default function PurchaseBillScanModal({
       if (res.data?.success) {
         toast(`✅ Successfully created Purchase Order & updated warehouse stocks!`, 'success');
         if (onDirectCompleted) onDirectCompleted(res.data.data);
+        resetModalState();
         onClose();
       } else {
         throw new Error(res.data?.message || 'Failed to complete purchase order.');
@@ -768,7 +983,7 @@ export default function PurchaseBillScanModal({
               <p className="header-sub">Scan supplier bills, invoices & receipts to update warehouse stock automatically</p>
             </div>
           </div>
-          <button className="close-btn" onClick={onClose} title="Close"><FaTimes /></button>
+          <button className="close-btn" onClick={handleCloseModal} aria-label="Close" title="Close"><FaTimes /></button>
         </div>
 
         {/* Modal Body */}
@@ -865,12 +1080,23 @@ export default function PurchaseBillScanModal({
                   <NiceSelect
                     options={vendorOptions}
                     value={selectedVendorId}
-                    onChange={setSelectedVendorId}
-                    placeholder="Choose Supplier..."
+                    onChange={handleVendorDropdownChange}
+                    placeholder="Create New or Choose Supplier..."
                   />
-                  {detectedSupplierName && !selectedVendorId && (
-                    <span className="field-hint-ai">Detected: &quot;{detectedSupplierName}&quot;</span>
-                  )}
+                  <div className="vendor-status-row">
+                    {selectedVendorId ? (
+                      <span className="match-tag high">Matched — blank/edited details save on confirm</span>
+                    ) : vendorDraft.name ? (
+                      <span className="match-tag new">New supplier — will be saved on confirm</span>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="link-details-btn"
+                      onClick={() => setShowVendorDetails(v => !v)}
+                    >
+                      {showVendorDetails ? <><FaChevronUp /> Hide Supplier Details</> : <><FaChevronDown /> Supplier Details</>}
+                    </button>
+                  </div>
                 </div>
 
                 {/* Manual Warehouse Selection */}
@@ -906,6 +1132,42 @@ export default function PurchaseBillScanModal({
                 </div>
               </div>
 
+              {/* Pre-filled Editable Supplier Details Card */}
+              {showVendorDetails && (
+                <div className="vendor-details-card">
+                  <div className="vendor-details-head">
+                    <strong>Supplier Details</strong>
+                    <span className="vendor-details-sub">Pre-filled from uploaded bill • Saved to your Vendors list on confirm</span>
+                  </div>
+                  <div className="vendor-details-grid">
+                    <div className="header-field">
+                      <label htmlFor="scan-vendor-name">Company Name *</label>
+                      <input id="scan-vendor-name" className="text-input" maxLength={200} value={vendorDraft.name} onChange={e => updateVendorField('name', e.target.value)} placeholder="Vendor company name" />
+                    </div>
+                    <div className="header-field">
+                      <label htmlFor="scan-vendor-contact">Contact Person</label>
+                      <input id="scan-vendor-contact" className="text-input" maxLength={150} value={vendorDraft.contactPerson} onChange={e => updateVendorField('contactPerson', e.target.value)} placeholder="Contact person" />
+                    </div>
+                    <div className="header-field">
+                      <label htmlFor="scan-vendor-phone">Phone</label>
+                      <input id="scan-vendor-phone" className="text-input" maxLength={50} value={vendorDraft.phone} onChange={e => updateVendorField('phone', e.target.value)} placeholder="Phone number" />
+                    </div>
+                    <div className="header-field">
+                      <label htmlFor="scan-vendor-email">Email</label>
+                      <input id="scan-vendor-email" type="email" className="text-input" maxLength={255} value={vendorDraft.email} onChange={e => updateVendorField('email', e.target.value)} placeholder="vendor@company.com" />
+                    </div>
+                    <div className="header-field">
+                      <label htmlFor="scan-vendor-gstin">GSTIN / Tax ID</label>
+                      <input id="scan-vendor-gstin" className="text-input" maxLength={50} value={vendorDraft.gstin} onChange={e => updateVendorField('gstin', e.target.value)} placeholder="GSTIN" />
+                    </div>
+                    <div className="header-field span-full">
+                      <label htmlFor="scan-vendor-address">Address</label>
+                      <input id="scan-vendor-address" className="text-input" value={vendorDraft.address} onChange={e => updateVendorField('address', e.target.value)} placeholder="Full address" />
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Items Section Header */}
               <div className="items-header-bar">
                 <div>
@@ -917,245 +1179,323 @@ export default function PurchaseBillScanModal({
                 </button>
               </div>
 
-              {/* Responsive Items Presentation */}
+              {/* Responsive Items Presentation — mirrors manual PurchaseForm Order Items */}
               <div className="items-container">
-                {/* Desktop View Table */}
+                {/* Desktop View Table (>= 1024px) */}
                 <div className="desktop-table-wrapper">
                   <table className="items-table">
                     <thead>
                       <tr>
-                        <th style={{ width: '40px' }}></th>
-                        <th style={{ minWidth: '220px' }}>Product Name (Editable)</th>
-                        <th style={{ minWidth: '180px' }}>Branch Product Mapping</th>
-                        <th style={{ width: '90px' }}>Type</th>
-                        <th style={{ width: '80px' }}>Qty</th>
-                        <th style={{ width: '80px' }}>Unit</th>
-                        <th style={{ width: '100px' }}>Cost Price</th>
-                        <th style={{ width: '70px' }}>Tax %</th>
-                        <th style={{ width: '100px' }}>Total</th>
-                        <th style={{ width: '40px' }}></th>
+                        <th style={{ width: '52px' }}>#</th>
+                        <th style={{ minWidth: '280px' }}>Product</th>
+                        <th style={{ width: '150px' }}>Quantity</th>
+                        <th style={{ width: '148px' }}>Unit Price</th>
+                        <th style={{ width: '112px' }}>Tax %</th>
+                        <th style={{ width: '132px', textAlign: 'right' }}>Line Total</th>
+                        <th style={{ width: '48px' }}></th>
                       </tr>
                     </thead>
                     <tbody>
-                      {billItems.map((item, idx) => (
-                        <tr key={item.id} className={!item.selected ? 'row-deselected' : ''}>
-                          <td>
-                            <input
-                              type="checkbox"
-                              checked={item.selected}
-                              onChange={() => handleToggleLine(idx)}
-                              className="checkbox-input"
-                            />
-                          </td>
-                          <td>
-                            <div className="item-name-cell">
-                              <input
-                                type="text"
-                                className="cell-input item-name-input"
-                                value={item.productName ?? item.billName ?? ''}
-                                onChange={e => handleUpdateItemName(idx, e.target.value)}
-                                placeholder="Enter product name..."
-                                title="Click to edit product name"
-                              />
-                              <div className="item-sub-meta">
-                                {item.rawName && item.rawName !== (item.productName || item.billName) && (
-                                  <span className="raw-bill-badge" title={`Original text on bill: ${item.rawName}`}>
-                                    Bill: {item.rawName}
-                                  </span>
-                                )}
-                                {item.confidence === 'HIGH' && <span className="match-tag high">High Match</span>}
-                                {item.confidence === 'MEDIUM' && <span className="match-tag medium">Fuzzy Match</span>}
-                                {item.confidence === 'NEW' && <span className="match-tag new">New Item</span>}
-                                {item.confidence === 'NEW_CREATED' && <span className="match-tag new">Created</span>}
+                      {billItems.map((item, idx) => {
+                        const willCreateUom = !item.uomMatched && !isMappedLine(item) && canProvisionCatalog && cleanStr(item.unitOfMeasure || item.invoiceUnit);
+                        const uomPrec = item.uomPrecision ?? inferUomPrecision([item.quantity]);
+                        const stepQty = (delta) => {
+                          const next = Math.max(0.0001, +((parseFloat(item.quantity) || 0) + delta).toFixed(uomPrec || 4));
+                          handleUpdateLineField(idx, 'quantity', next);
+                        };
+                        return (
+                          <tr key={item.id} className={!item.selected ? 'row-deselected' : ''}>
+                            <td>
+                              <label className="row-num-label">
+                                <input
+                                  type="checkbox"
+                                  checked={item.selected}
+                                  onChange={() => handleToggleLine(idx)}
+                                  className="checkbox-input"
+                                  aria-label={`Include item ${idx + 1}`}
+                                />
+                                <span>{idx + 1}</span>
+                              </label>
+                            </td>
+                            <td>
+                              <div className="item-name-cell">
+                                <input
+                                  type="text"
+                                  className="cell-input item-name-input"
+                                  aria-label={`Product name item ${idx + 1}`}
+                                  value={item.productName ?? item.billName ?? ''}
+                                  onChange={e => handleUpdateItemName(idx, e.target.value)}
+                                  placeholder="Enter product name..."
+                                />
+                                <div className="item-sub-meta">
+                                  <NiceSelect
+                                    options={productOptions}
+                                    value={item.productId}
+                                    onChange={(val) => handleProductMappingChange(idx, val)}
+                                    maxHeight={220}
+                                    style={{ minWidth: '185px' }}
+                                  />
+                                  {renderTypePill(item, idx)}
+                                  <NiceSelect
+                                    options={uomOptionsFor(item)}
+                                    value={item.unitOfMeasure || item.invoiceUnit || ''}
+                                    onChange={val => handleUpdateUom(idx, val)}
+                                    placeholder="Choose UOM…"
+                                    maxHeight={220}
+                                    style={{ minWidth: '124px' }}
+                                  />
+                                </div>
+                                <div className="item-sub-meta">
+                                  {item.rawName && item.rawName !== (item.productName || item.billName) && (
+                                    <span className="raw-bill-badge" title={`Original text on bill: ${item.rawName}`}>Bill: {item.rawName}</span>
+                                  )}
+                                  {item.confidence === 'HIGH' && <span className="match-tag high">Matched</span>}
+                                  {item.confidence === 'MEDIUM' && <span className="match-tag medium">Check Match</span>}
+                                  {item.confidence === 'NEW' && <span className="match-tag new">New Item</span>}
+                                  {willCreateUom && (
+                                    <span className="match-tag new">Will create unit: {item.unitOfMeasure || item.invoiceUnit} (dec: {uomPrec})</span>
+                                  )}
+                                  {!item.uomMatched && !isMappedLine(item) && !willCreateUom && (
+                                    <span className="match-tag medium">Pick Unit</span>
+                                  )}
+                                  {Number(item.discountAmount) > 0 && (
+                                    <span className="raw-bill-badge">Discount: -{currencySymbol}{Number(item.discountAmount).toFixed(currencyDecimals)}</span>
+                                  )}
+                                </div>
                               </div>
-                            </div>
-                          </td>
-                          <td>
-                            <NiceSelect
-                              options={productOptions}
-                              value={item.productId}
-                              onChange={(val) => handleProductMappingChange(idx, val)}
-                              maxHeight={220}
-                              style={{ minWidth: '180px' }}
-                            />
-                          </td>
-                          <td>
-                            {renderTypePill(item, idx)}
-                          </td>
-                          <td>
-                            <input
-                              type="number"
-                              step="any"
-                              className="cell-input qty"
-                              value={item.quantity}
-                              onChange={e => handleUpdateLineField(idx, 'quantity', e.target.value)}
-                            />
-                          </td>
-                          <td>
-                            <NiceSelect
-                              options={uomOptionsFor(item)}
-                              value={item.unitOfMeasure || ''}
-                              onChange={val => handleUpdateUom(idx, val)}
-                              placeholder="Choose UOM…"
-                              maxHeight={220}
-                              style={{ minWidth: '120px' }}
-                            />
-                            {item.invoiceUnit && item.invoiceUnit !== item.unitOfMeasure && (
-                              <div className="item-sub-meta"><span className="raw-bill-badge" title="Unit printed on the bill">Bill: {item.invoiceUnit}</span></div>
-                            )}
-                            {!item.uomMatched && <div className="item-sub-meta"><span className="match-tag new" title="This bill unit is not configured in Product Management. Pick a UOM.">Pick UOM</span></div>}
-                          </td>
-                          <td>
-                            <div className="cost-input-wrapper">
-                              <span className="sym">{currencySymbol}</span>
-                              <input
-                                type="number"
-                                step="any"
-                                className="cell-input cost"
-                                value={item.unitPrice}
-                                onChange={e => handleUpdateLineField(idx, 'unitPrice', e.target.value)}
-                              />
-                            </div>
-                          </td>
-                          <td>
-                            <input
-                              type="number"
-                              step="any"
-                              className="cell-input tax"
-                              value={item.taxRate}
-                              onChange={e => handleUpdateLineField(idx, 'taxRate', e.target.value)}
-                            />
-                          </td>
-                          <td>
-                            <span className="cell-total">{currencySymbol}{Number(item.lineTotal || 0).toFixed(currencyDecimals)}</span>
-                          </td>
-                          <td>
-                            <button className="delete-row-btn" onClick={() => handleDeleteLine(idx)}>
-                              <FaTrash />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
+                            </td>
+                            <td>
+                              <div className="qty-ctrl">
+                                <button type="button" className="qty-btn" aria-label="Decrease quantity" onClick={() => stepQty(-1)}><FaMinus /></button>
+                                <input
+                                  type="number"
+                                  step="any"
+                                  aria-label={`Quantity item ${idx + 1}`}
+                                  className="qty-inp"
+                                  value={item.quantity}
+                                  onChange={e => handleUpdateLineField(idx, 'quantity', e.target.value)}
+                                />
+                                <button type="button" className="qty-btn" aria-label="Increase quantity" onClick={() => stepQty(1)}><FaPlus /></button>
+                              </div>
+                            </td>
+                            <td>
+                              <div className="cost-input-wrapper">
+                                <span className="sym">{currencySymbol || '₹'}</span>
+                                <input
+                                  type="number"
+                                  step="any"
+                                  aria-label={`Unit price item ${idx + 1}`}
+                                  className="cost-inp"
+                                  value={item.unitPrice}
+                                  onChange={e => handleUpdateLineField(idx, 'unitPrice', e.target.value)}
+                                />
+                              </div>
+                            </td>
+                            <td>
+                              <div className="cost-input-wrapper">
+                                <input
+                                  type="number"
+                                  step="any"
+                                  aria-label={`Tax percent item ${idx + 1}`}
+                                  className="tax-inp"
+                                  value={item.taxRate}
+                                  onChange={e => handleUpdateLineField(idx, 'taxRate', e.target.value)}
+                                />
+                                <span className="sym suffix">%</span>
+                              </div>
+                            </td>
+                            <td style={{ textAlign: 'right' }}>
+                              <span className="cell-total">{currencySymbol}{Number(item.lineTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: currencyDecimals })}</span>
+                              {Number(item.taxAmount) > 0 && (
+                                <span className="cell-tax-sub">incl. {currencySymbol}{Number(item.taxAmount).toFixed(currencyDecimals)} tax</span>
+                              )}
+                            </td>
+                            <td>
+                              <button className="delete-row-btn" onClick={() => handleDeleteLine(idx)} aria-label="Remove item">
+                                <FaTrash />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
 
-                {/* Mobile View Card Stack */}
+                {/* Mobile & Tablet Card Stack (< 1024px) — 100% field parity with PurchaseForm */}
                 <div className="mobile-card-stack">
-                  {billItems.map((item, idx) => (
-                    <div key={item.id} className={`mobile-item-card ${!item.selected ? 'card-deselected' : ''}`}>
-                      <div className="card-top-row">
-                        <label className="card-select-label">
-                          <input
-                            type="checkbox"
-                            checked={item.selected}
-                            onChange={() => handleToggleLine(idx)}
-                          />
-                          <span className="card-select-text">Include in Order</span>
-                        </label>
-                        <div className="card-top-actions">
-                          {renderTypePill(item, idx)}
-                          <button className="delete-row-btn" onClick={() => handleDeleteLine(idx)} title="Delete row">
-                            <FaTrash />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Mobile Editable Item Name */}
-                      <div className="card-field-full">
-                        <label>Product Name <span className="edit-hint">(Tap to edit)</span></label>
-                        <input
-                          type="text"
-                          className="cell-input item-name-input"
-                          value={item.productName ?? item.billName ?? ''}
-                          onChange={e => handleUpdateItemName(idx, e.target.value)}
-                          placeholder="Enter product name..."
-                        />
-                        <div className="item-sub-meta">
-                          {item.rawName && item.rawName !== (item.productName || item.billName) && (
-                            <span className="raw-bill-badge" title={`Original text on bill: ${item.rawName}`}>
-                              Bill: {item.rawName}
-                            </span>
-                          )}
-                          {item.confidence === 'HIGH' && <span className="match-tag high">High Match</span>}
-                          {item.confidence === 'MEDIUM' && <span className="match-tag medium">Fuzzy Match</span>}
-                          {item.confidence === 'NEW' && <span className="match-tag new">New Item</span>}
-                        </div>
-                      </div>
-
-                      <div className="card-mapping-field">
-                        <label>Maps To:</label>
-                        <NiceSelect
-                          options={productOptions}
-                          value={item.productId}
-                          onChange={(val) => handleProductMappingChange(idx, val)}
-                          maxHeight={200}
-                        />
-                      </div>
-
-                      <div className="card-grid-inputs">
-                        <div className="card-field">
-                          <label>Qty</label>
-                          <input
-                            type="number"
-                            step="any"
-                            className="cell-input"
-                            value={item.quantity}
-                            onChange={e => handleUpdateLineField(idx, 'quantity', e.target.value)}
-                          />
-                        </div>
-                        <div className="card-field">
-                          <label>Unit</label>
-                          <NiceSelect
-                            options={uomOptionsFor(item)}
-                            value={item.unitOfMeasure || ''}
-                            onChange={val => handleUpdateUom(idx, val)}
-                            placeholder="Choose UOM…"
-                            maxHeight={220}
-                          />
-                        </div>
-                        <div className="card-field">
-                          <label>Cost Price</label>
-                          <div className="cost-input-wrapper">
-                            <span className="sym">{currencySymbol}</span>
+                  {billItems.map((item, idx) => {
+                    const willCreateUom = !item.uomMatched && !isMappedLine(item) && canProvisionCatalog && cleanStr(item.unitOfMeasure || item.invoiceUnit);
+                    const uomPrec = item.uomPrecision ?? inferUomPrecision([item.quantity]);
+                    const stepQty = (delta) => {
+                      const next = Math.max(0.0001, +((parseFloat(item.quantity) || 0) + delta).toFixed(uomPrec || 4));
+                      handleUpdateLineField(idx, 'quantity', next);
+                    };
+                    return (
+                      <div key={item.id} className={`mobile-item-card ${!item.selected ? 'card-deselected' : ''}`}>
+                        <div className="card-top-row">
+                          <label className="card-select-label">
                             <input
-                              type="number"
-                              step="any"
-                              className="cell-input"
-                              value={item.unitPrice}
-                              onChange={e => handleUpdateLineField(idx, 'unitPrice', e.target.value)}
+                              type="checkbox"
+                              checked={item.selected}
+                              onChange={() => handleToggleLine(idx)}
+                            />
+                            <span className="card-select-text">Item #{idx + 1}</span>
+                          </label>
+                          <div className="card-top-actions">
+                            {renderTypePill(item, idx)}
+                            <button className="delete-row-btn" onClick={() => handleDeleteLine(idx)} aria-label="Delete item" title="Delete row">
+                              <FaTrash />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="card-field-full">
+                          <label>Product Name <span className="edit-hint">(Tap to edit)</span></label>
+                          <input
+                            type="text"
+                            className="cell-input item-name-input"
+                            value={item.productName ?? item.billName ?? ''}
+                            onChange={e => handleUpdateItemName(idx, e.target.value)}
+                            placeholder="Enter product name..."
+                          />
+                          <div className="item-sub-meta">
+                            {item.confidence === 'HIGH' && <span className="match-tag high">Matched</span>}
+                            {item.confidence === 'MEDIUM' && <span className="match-tag medium">Check Match</span>}
+                            {item.confidence === 'NEW' && <span className="match-tag new">New Item</span>}
+                            {willCreateUom && (
+                              <span className="match-tag new">Will create unit: {item.unitOfMeasure || item.invoiceUnit} (dec: {uomPrec})</span>
+                            )}
+                            {Number(item.discountAmount) > 0 && (
+                              <span className="raw-bill-badge">Discount: -{currencySymbol}{Number(item.discountAmount).toFixed(currencyDecimals)}</span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="card-mapping-row">
+                          <div className="card-mapping-field">
+                            <label>Maps To</label>
+                            <NiceSelect
+                              options={productOptions}
+                              value={item.productId}
+                              onChange={(val) => handleProductMappingChange(idx, val)}
+                              maxHeight={200}
+                            />
+                          </div>
+                          <div className="card-mapping-field">
+                            <label>Unit (UOM)</label>
+                            <NiceSelect
+                              options={uomOptionsFor(item)}
+                              value={item.unitOfMeasure || item.invoiceUnit || ''}
+                              onChange={val => handleUpdateUom(idx, val)}
+                              placeholder="Choose UOM…"
+                              maxHeight={220}
                             />
                           </div>
                         </div>
-                        <div className="card-field">
-                          <label>Total</label>
-                          <span className="mobile-total-display">{currencySymbol}{Number(item.lineTotal || 0).toFixed(currencyDecimals)}</span>
+
+                        <div className="card-grid-inputs">
+                          <div className="card-field qty-full">
+                            <label>Quantity</label>
+                            <div className="qty-ctrl">
+                              <button type="button" className="qty-btn" aria-label="Decrease quantity" onClick={() => stepQty(-1)}><FaMinus /></button>
+                              <input
+                                type="number"
+                                step="any"
+                                className="qty-inp"
+                                value={item.quantity}
+                                onChange={e => handleUpdateLineField(idx, 'quantity', e.target.value)}
+                              />
+                              <button type="button" className="qty-btn" aria-label="Increase quantity" onClick={() => stepQty(1)}><FaPlus /></button>
+                            </div>
+                          </div>
+                          <div className="card-field">
+                            <label>Unit Price</label>
+                            <div className="cost-input-wrapper">
+                              <span className="sym">{currencySymbol || '₹'}</span>
+                              <input
+                                type="number"
+                                step="any"
+                                className="cost-inp"
+                                value={item.unitPrice}
+                                onChange={e => handleUpdateLineField(idx, 'unitPrice', e.target.value)}
+                              />
+                            </div>
+                          </div>
+                          <div className="card-field">
+                            <label>Tax %</label>
+                            <div className="cost-input-wrapper">
+                              <input
+                                type="number"
+                                step="any"
+                                className="tax-inp"
+                                value={item.taxRate}
+                                onChange={e => handleUpdateLineField(idx, 'taxRate', e.target.value)}
+                              />
+                              <span className="sym suffix">%</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mobile-line-total-bar">
+                          <span>Line Total</span>
+                          <div>
+                            <strong>{currencySymbol}{Number(item.lineTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: currencyDecimals })}</strong>
+                            {Number(item.taxAmount) > 0 && (
+                              <small>incl. {currencySymbol}{Number(item.taxAmount).toFixed(currencyDecimals)} tax</small>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
               {/* Totals Summary Comparison */}
               <div className="totals-reconciliation-bar">
                 <div className="totals-col">
-                  <span className="sub-label">Bill Subtotal:</span>
+                  <span className="sub-label">Subtotal</span>
                   <span className="sub-val">{currencySymbol}{calculatedTotals.subtotal.toFixed(currencyDecimals)}</span>
                 </div>
-                <div className="totals-col">
-                  <span className="sub-label">Tax Total:</span>
-                  <span className="sub-val">{currencySymbol}{calculatedTotals.taxTotal.toFixed(currencyDecimals)}</span>
-                </div>
-                <div className="totals-col grand">
-                  <span className="sub-label">Order Grand Total:</span>
-                  <span className="sub-val-grand">{currencySymbol}{calculatedTotals.grandTotal.toFixed(currencyDecimals)}</span>
-                </div>
-                {rawBillTotals.grandTotal > 0 && (
-                  <div className="bill-detected-compare">
-                    <span>Detected on Bill: <strong>{currencySymbol}{rawBillTotals.grandTotal.toFixed(currencyDecimals)}</strong></span>
+                {calculatedTotals.totalDiscountAmount > 0 && (
+                  <div className="totals-col">
+                    <span className="sub-label">Discount</span>
+                    <span className="sub-val disc">-{currencySymbol}{calculatedTotals.totalDiscountAmount.toFixed(currencyDecimals)}</span>
                   </div>
                 )}
+                <div className="totals-col">
+                  <span className="sub-label">Tax Total</span>
+                  <span className="sub-val">{currencySymbol}{calculatedTotals.taxTotal.toFixed(currencyDecimals)}</span>
+                </div>
+                <div className="totals-col">
+                  <span className="sub-label">Bill Round Off</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    className="roundoff-inp"
+                    aria-label="Bill round off"
+                    value={billRoundOff}
+                    onChange={e => setBillRoundOff(e.target.value)}
+                  />
+                </div>
+                <div className="totals-col grand">
+                  <span className="sub-label">Order Grand Total</span>
+                  <span className="sub-val-grand">{currencySymbol}{calculatedTotals.grandTotal.toFixed(currencyDecimals)}</span>
+                </div>
+                {rawBillTotals.grandTotal > 0 && (() => {
+                  const diff = +(calculatedTotals.grandTotal - rawBillTotals.grandTotal).toFixed(currencyDecimals);
+                  const matched = Math.abs(diff) < 0.01;
+                  return (
+                    <div className={`bill-detected-compare ${matched ? 'matched' : 'diff'}`}>
+                      <span>
+                        Printed on Bill: <strong>{currencySymbol}{rawBillTotals.grandTotal.toFixed(currencyDecimals)}</strong>
+                        {' • '}
+                        {matched ? 'Matches bill' : `Difference: ${diff > 0 ? '+' : ''}${currencySymbol}${diff.toFixed(currencyDecimals)}`}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -1174,7 +1514,7 @@ export default function PurchaseBillScanModal({
               <button
                 type="button"
                 className="btn-footer-back"
-                onClick={() => setStep('upload')}
+                onClick={resetModalState}
               >
                 Scan Another
               </button>
@@ -1226,10 +1566,10 @@ export default function PurchaseBillScanModal({
 
         .bill-scan-modal {
           background: #ffffff;
-          width: 100%;
-          max-width: 1100px;
-          height: 92vh;
-          max-height: 92vh;
+          color: #0f172a;
+          width: min(1400px, 96vw);
+          height: min(92dvh, 960px);
+          max-height: 92dvh;
           border-radius: 20px;
           display: flex;
           flex-direction: column;
@@ -1237,6 +1577,19 @@ export default function PurchaseBillScanModal({
           overflow: hidden;
           border: 1px solid #e2e8f0;
           position: relative;
+          box-sizing: border-box;
+          font-variant-numeric: tabular-nums;
+        }
+        .bill-scan-modal *, .bill-scan-modal *::before, .bill-scan-modal *::after {
+          box-sizing: border-box;
+        }
+        .bill-scan-modal input, .bill-scan-modal select {
+          color: #0f172a;
+          -webkit-text-fill-color: currentColor;
+        }
+        .bill-scan-modal input:focus-visible, .bill-scan-modal button:focus-visible {
+          outline: 2px solid #ea580c;
+          outline-offset: 1px;
         }
 
         .footer-notice {
@@ -1368,9 +1721,67 @@ export default function PurchaseBillScanModal({
 
         .modal-body {
           flex: 1;
+          min-height: 0;
           overflow-y: auto;
-          padding: 20px 24px;
+          overscroll-behavior: contain;
+          padding: 18px 22px;
           background: #f8fafc;
+        }
+
+        .vendor-status-row {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          flex-wrap: wrap;
+          margin-top: 4px;
+        }
+
+        .link-details-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          background: #eff6ff;
+          border: 1px solid #bfdbfe;
+          color: #1d4ed8;
+          font-size: 12px;
+          font-weight: 700;
+          padding: 4px 10px;
+          border-radius: 8px;
+          cursor: pointer;
+        }
+
+        .vendor-details-card {
+          background: #ffffff;
+          border: 1px solid #cbd5e1;
+          border-radius: 14px;
+          padding: 14px 16px;
+          margin-bottom: 14px;
+        }
+
+        .vendor-details-head {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 6px;
+          margin-bottom: 10px;
+          font-size: 14px;
+          color: #0f172a;
+        }
+
+        .vendor-details-sub {
+          font-size: 12px;
+          color: #475569;
+        }
+
+        .vendor-details-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+          gap: 10px;
+        }
+
+        .vendor-details-grid .span-full {
+          grid-column: 1 / -1;
         }
 
         @media (max-width: 768px) {
@@ -1710,11 +2121,11 @@ export default function PurchaseBillScanModal({
           border-color: #f97316;
         }
 
-        /* Items Container & Table (Desktop) */
+        /* Items Container & Table (Desktop >= 1024px) — mirrors manual PurchaseForm Order Items */
         .items-container {
           background: #ffffff;
           border-radius: 16px;
-          border: 1px solid #e2e8f0;
+          border: 1px solid #cbd5e1;
           overflow: hidden;
           margin-bottom: 16px;
         }
@@ -1722,11 +2133,11 @@ export default function PurchaseBillScanModal({
         .desktop-table-wrapper {
           display: block;
           overflow-x: auto;
-          max-height: 400px;
         }
 
         .items-table {
           width: 100%;
+          min-width: 920px;
           border-collapse: collapse;
           text-align: left;
           font-size: 13px;
@@ -1735,26 +2146,35 @@ export default function PurchaseBillScanModal({
         .items-table th {
           background: #f8fafc;
           color: #475569;
-          font-weight: 700;
-          font-size: 11px;
+          font-weight: 800;
+          font-size: 12px;
           text-transform: uppercase;
-          letter-spacing: 0.5px;
-          padding: 10px 12px;
-          border-bottom: 1px solid #e2e8f0;
-          position: sticky;
-          top: 0;
-          z-index: 2;
+          letter-spacing: 0.4px;
+          padding: 12px 10px;
+          border-bottom: 2px solid #e2e8f0;
+          white-space: nowrap;
         }
 
         .items-table td {
-          padding: 10px 12px;
-          border-bottom: 1px solid #f1f5f9;
-          vertical-align: middle;
+          padding: 12px 10px;
+          border-bottom: 1px solid #e2e8f0;
+          vertical-align: top;
+          color: #0f172a;
+        }
+
+        .row-num-label {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          font-weight: 700;
+          color: #334155;
+          cursor: pointer;
+          min-height: 36px;
         }
 
         .row-deselected {
-          opacity: 0.45;
-          background: #fafafa;
+          opacity: 0.48;
+          background: #f8fafc;
         }
 
         .checkbox-input {
@@ -1767,8 +2187,8 @@ export default function PurchaseBillScanModal({
         .item-name-cell {
           display: flex;
           flex-direction: column;
-          gap: 4px;
-          min-width: 220px;
+          gap: 6px;
+          min-width: 260px;
         }
 
         .item-name-input {
@@ -1777,10 +2197,10 @@ export default function PurchaseBillScanModal({
           background: #ffffff;
           border: 1px solid #cbd5e1;
           border-radius: 8px;
-          padding: 6px 10px;
-          height: 34px;
+          padding: 8px 10px;
+          min-height: 40px;
           width: 100%;
-          font-size: 13px;
+          font-size: 14px;
           transition: all 0.15s ease;
         }
 
@@ -1802,52 +2222,48 @@ export default function PurchaseBillScanModal({
         }
 
         .raw-bill-badge {
-          font-size: 11px;
-          color: #64748b;
-          font-weight: 500;
-          max-width: 240px;
+          font-size: 12px;
+          color: #475569;
+          font-weight: 600;
+          max-width: 280px;
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
         }
 
         .match-tag {
-          font-size: 10px;
+          font-size: 11px;
           font-weight: 700;
-          padding: 1px 6px;
+          padding: 2px 8px;
           border-radius: 6px;
           width: fit-content;
         }
 
         .match-tag.high {
           background: #dcfce7;
-          color: #15803d;
+          color: #166534;
         }
 
         .match-tag.medium {
-          background: #fef9c3;
-          color: #854d0e;
+          background: #fef3c7;
+          color: #92400e;
         }
 
         .match-tag.new {
-          background: #e0e7ff;
-          color: #4338ca;
+          background: #dbeafe;
+          color: #1e40af;
         }
 
         /* Type Pill (Ingredient vs Product) */
         .type-pill {
           border: none;
+          min-height: 32px;
           padding: 4px 10px;
           border-radius: 20px;
-          font-size: 11px;
+          font-size: 12px;
           font-weight: 800;
           cursor: pointer;
           white-space: nowrap;
-          transition: transform 0.1s;
-        }
-
-        .type-pill:active {
-          transform: scale(0.95);
         }
 
         .type-pill.locked,
@@ -1856,31 +2272,27 @@ export default function PurchaseBillScanModal({
           opacity: 0.85;
         }
 
-        .type-pill.locked:active,
-        .type-pill:disabled:active {
-          transform: none;
-        }
-
         .type-pill.ingredient {
           background: #ecfdf5;
-          color: #047857;
-          border: 1px solid #a7f3d0;
+          color: #065f46;
+          border: 1px solid #6ee7b7;
         }
 
         .type-pill.product {
           background: #e0f2fe;
-          color: #0369a1;
-          border: 1px solid #bae6fd;
+          color: #075985;
+          border: 1px solid #7dd3fc;
         }
 
         .cell-input {
-          height: 32px;
-          padding: 0 8px;
+          min-height: 40px;
+          padding: 0 10px;
           border: 1px solid #cbd5e1;
           border-radius: 8px;
-          font-size: 13px;
+          font-size: 14px;
           font-weight: 600;
           color: #0f172a;
+          background: #ffffff;
           outline: none;
           width: 100%;
         }
@@ -1889,74 +2301,170 @@ export default function PurchaseBillScanModal({
           border-color: #f97316;
         }
 
+        /* Exact PurchaseForm flex controls — zero symbol overlap, zero digit clipping */
+        .qty-ctrl {
+          display: flex;
+          align-items: center;
+          border: 1.5px solid #cbd5e1;
+          border-radius: 10px;
+          background: #ffffff;
+          overflow: hidden;
+          height: 42px;
+          width: 100%;
+        }
+
+        .qty-btn {
+          width: 34px;
+          height: 100%;
+          flex-shrink: 0;
+          border: none;
+          background: #f1f5f9;
+          color: #0f172a;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 12px;
+        }
+
+        .qty-btn:hover {
+          background: #e2e8f0;
+        }
+
+        .qty-inp {
+          flex: 1;
+          min-width: 44px;
+          width: 100%;
+          height: 100%;
+          border: none;
+          text-align: center;
+          font-size: 14px;
+          font-weight: 800;
+          color: #0f172a;
+          background: #ffffff;
+          padding: 0 4px;
+          -moz-appearance: textfield;
+        }
+
         .cost-input-wrapper {
           display: flex;
           align-items: center;
-          position: relative;
+          border: 1.5px solid #cbd5e1;
+          border-radius: 10px;
+          background: #ffffff;
+          overflow: hidden;
+          height: 42px;
+          width: 100%;
         }
 
         .cost-input-wrapper .sym {
-          position: absolute;
-          left: 8px;
-          color: #64748b;
-          font-size: 12px;
-          font-weight: 700;
+          flex-shrink: 0;
+          padding: 0 9px;
+          height: 100%;
+          display: flex;
+          align-items: center;
+          background: #f1f5f9;
+          color: #334155;
+          font-size: 13px;
+          font-weight: 800;
+          border-right: 1px solid #cbd5e1;
+          user-select: none;
         }
 
-        .cost-input-wrapper .cell-input.cost {
-          padding-left: 20px;
+        .cost-input-wrapper .sym.suffix {
+          border-right: none;
+          border-left: 1px solid #cbd5e1;
+        }
+
+        .cost-inp,
+        .tax-inp {
+          flex: 1;
+          min-width: 0;
+          width: 100%;
+          height: 100%;
+          border: none;
+          padding: 0 8px;
+          font-size: 14px;
+          font-weight: 700;
+          color: #0f172a;
+          background: #ffffff;
+          text-align: right;
+          -moz-appearance: textfield;
+        }
+
+        .qty-inp::-webkit-inner-spin-button,
+        .qty-inp::-webkit-outer-spin-button,
+        .cost-inp::-webkit-inner-spin-button,
+        .cost-inp::-webkit-outer-spin-button,
+        .tax-inp::-webkit-inner-spin-button,
+        .tax-inp::-webkit-outer-spin-button {
+          -webkit-appearance: none;
+          margin: 0;
         }
 
         .cell-total {
-          font-weight: 700;
+          display: block;
+          font-size: 15px;
+          font-weight: 800;
           color: #0f172a;
+          white-space: nowrap;
+        }
+
+        .cell-tax-sub {
+          display: block;
+          font-size: 12px;
+          color: #475569;
+          margin-top: 2px;
+          white-space: nowrap;
         }
 
         .delete-row-btn {
           background: transparent;
           border: none;
-          color: #94a3b8;
+          color: #64748b;
           cursor: pointer;
-          font-size: 14px;
-          padding: 6px;
-          border-radius: 6px;
+          font-size: 15px;
+          min-width: 38px;
+          min-height: 38px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          border-radius: 8px;
         }
 
         .delete-row-btn:hover {
-          color: #ef4444;
+          color: #dc2626;
           background: #fee2e2;
         }
 
-        /* Mobile Card Stack (Hidden on Desktop) */
+        /* Mobile & Tablet Card Stack (< 1024px) */
         .mobile-card-stack {
           display: none;
         }
 
-        @media (max-width: 768px) {
+        @media (max-width: 1023px) {
           .desktop-table-wrapper {
             display: none;
           }
           .mobile-card-stack {
             display: flex;
             flex-direction: column;
-            gap: 10px;
-            padding: 10px;
-            max-height: 50vh;
-            overflow-y: auto;
+            gap: 12px;
+            padding: 12px;
           }
 
           .mobile-item-card {
             background: #ffffff;
-            border: 1px solid #e2e8f0;
-            border-radius: 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 14px;
             padding: 12px;
             display: flex;
             flex-direction: column;
-            gap: 8px;
+            gap: 10px;
           }
 
           .card-deselected {
-            opacity: 0.5;
+            opacity: 0.52;
             background: #f8fafc;
           }
 
@@ -1964,6 +2472,7 @@ export default function PurchaseBillScanModal({
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 8px;
           }
 
           .card-select-label {
@@ -1971,11 +2480,18 @@ export default function PurchaseBillScanModal({
             align-items: center;
             gap: 8px;
             cursor: pointer;
+            min-height: 36px;
+          }
+
+          .card-select-label input {
+            width: 18px;
+            height: 18px;
+            accent-color: #ea580c;
           }
 
           .card-select-text {
-            font-size: 13px;
-            font-weight: 700;
+            font-size: 14px;
+            font-weight: 800;
             color: #0f172a;
           }
 
@@ -1986,19 +2502,17 @@ export default function PurchaseBillScanModal({
           }
 
           .card-field-full label {
-            font-size: 11px;
+            font-size: 12px;
             font-weight: 700;
-            color: #475569;
-            text-transform: uppercase;
+            color: #334155;
             display: flex;
             align-items: center;
-            gap: 4px;
+            gap: 6px;
           }
 
           .card-field-full label .edit-hint {
-            font-size: 10px;
-            color: #ea580c;
-            text-transform: none;
+            font-size: 11px;
+            color: #c2410c;
             font-weight: 600;
           }
 
@@ -2008,45 +2522,94 @@ export default function PurchaseBillScanModal({
             gap: 6px;
           }
 
+          .card-mapping-row {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 10px;
+          }
+
           .card-mapping-field {
             display: flex;
             flex-direction: column;
             gap: 4px;
+            min-width: 0;
           }
 
           .card-mapping-field label {
-            font-size: 11px;
+            font-size: 12px;
             font-weight: 700;
-            color: #64748b;
+            color: #334155;
           }
 
           .card-grid-inputs {
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 8px;
-            align-items: flex-end;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
           }
 
           .card-field {
             display: flex;
             flex-direction: column;
-            gap: 2px;
+            gap: 4px;
+            min-width: 0;
+          }
+
+          .card-field.qty-full {
+            grid-column: span 2;
           }
 
           .card-field label {
-            font-size: 10px;
+            font-size: 12px;
             font-weight: 700;
-            color: #64748b;
-            text-transform: uppercase;
+            color: #334155;
           }
 
-          .mobile-total-display {
+          .qty-ctrl,
+          .cost-input-wrapper,
+          .item-name-input {
+            min-height: 44px;
+          }
+
+          .qty-inp,
+          .cost-inp,
+          .tax-inp,
+          .item-name-input {
+            font-size: 16px;
+          }
+
+          .mobile-line-total-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding-top: 8px;
+            border-top: 1px dashed #cbd5e1;
             font-size: 13px;
+            font-weight: 700;
+            color: #334155;
+          }
+
+          .mobile-line-total-bar strong {
+            display: block;
+            text-align: right;
+            font-size: 16px;
             font-weight: 800;
             color: #0f172a;
-            height: 32px;
-            display: flex;
-            align-items: center;
+          }
+
+          .mobile-line-total-bar small {
+            display: block;
+            text-align: right;
+            font-size: 12px;
+            color: #475569;
+          }
+        }
+
+        @media (max-width: 320px) {
+          .card-grid-inputs {
+            grid-template-columns: 1fr;
+          }
+          .card-field.qty-full {
+            grid-column: span 1;
           }
         }
 
@@ -2055,56 +2618,108 @@ export default function PurchaseBillScanModal({
           background: #ffffff;
           padding: 14px 20px;
           border-radius: 16px;
-          border: 1px solid #e2e8f0;
+          border: 1px solid #cbd5e1;
           display: flex;
           align-items: center;
-          gap: 24px;
+          gap: 20px;
           flex-wrap: wrap;
         }
 
         .totals-col {
           display: flex;
           flex-direction: column;
-          gap: 2px;
+          gap: 3px;
         }
 
         .sub-label {
-          font-size: 11px;
-          color: #64748b;
+          font-size: 12px;
+          color: #475569;
           font-weight: 700;
           text-transform: uppercase;
         }
 
         .sub-val {
+          font-size: 15px;
+          font-weight: 800;
+          color: #0f172a;
+        }
+
+        .sub-val.disc {
+          color: #047857;
+        }
+
+        .roundoff-inp {
+          width: 92px;
+          min-height: 36px;
+          padding: 4px 8px;
+          border: 1.5px solid #cbd5e1;
+          border-radius: 8px;
           font-size: 14px;
           font-weight: 700;
-          color: #1e293b;
+          color: #0f172a;
+          background: #ffffff;
+          text-align: right;
         }
 
         .totals-col.grand .sub-val-grand {
-          font-size: 18px;
+          font-size: 20px;
           font-weight: 900;
-          color: #ea580c;
+          color: #c2410c;
         }
 
         .bill-detected-compare {
           margin-left: auto;
-          font-size: 12px;
-          color: #64748b;
+          font-size: 13px;
+          font-weight: 700;
+          color: #334155;
           background: #f1f5f9;
-          padding: 6px 12px;
-          border-radius: 8px;
+          border: 1px solid #cbd5e1;
+          padding: 8px 12px;
+          border-radius: 10px;
+        }
+
+        .bill-detected-compare.matched {
+          background: #ecfdf5;
+          border-color: #6ee7b7;
+          color: #065f46;
+        }
+
+        .bill-detected-compare.diff {
+          background: #fffbeb;
+          border-color: #fcd34d;
+          color: #92400e;
         }
 
         @media (max-width: 768px) {
           .totals-reconciliation-bar {
-            padding: 10px 12px;
+            padding: 12px;
             gap: 12px;
           }
           .bill-detected-compare {
             margin-left: 0;
             width: 100%;
           }
+          .modal-footer {
+            flex-direction: column;
+            align-items: stretch;
+            padding: 10px 12px;
+            padding-bottom: max(12px, env(safe-area-inset-bottom));
+          }
+          .footer-action-group {
+            flex-direction: column;
+            width: 100%;
+          }
+          .btn-footer-back, .btn-footer-apply, .btn-footer-direct {
+            width: 100%;
+            min-height: 44px;
+            justify-content: center;
+          }
+        }
+
+        @media (max-height: 500px) and (orientation: landscape) {
+          .modal-header { padding: 8px 14px; }
+          .header-sub { display: none; }
+          .modal-footer { padding: 8px 14px; }
         }
 
         /* Modal Footer */

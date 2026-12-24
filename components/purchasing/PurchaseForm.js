@@ -611,7 +611,7 @@ export default function PurchaseForm({
                               className={styles['price-inp']} 
                               placeholder="Price"
                               min="0" 
-                              step="0.01"
+                              step="0.0001"
                               value={line.unitPrice}
                               onChange={(e) => updateLine(idx, 'unitPrice', e.target.value)}
                               disabled={isLocked} 
@@ -866,6 +866,16 @@ export default function PurchaseForm({
                   <span>
                     +{currencySymbol}
                     {parseFloat(po.totalTaxAmount).toLocaleString('en-IN', { minimumFractionDigits: currencyDecimals })}
+                  </span>
+                </div>
+              )}
+              {Math.abs(parseFloat(po.billRoundOff) || 0) >= 0.005 && (
+                <div className={styles['fin-row']}>
+                  <span>Bill Round Off</span>
+                  <span>
+                    {parseFloat(po.billRoundOff) > 0 ? '+' : ''}
+                    {currencySymbol}
+                    {parseFloat(po.billRoundOff).toLocaleString('en-IN', { minimumFractionDigits: currencyDecimals })}
                   </span>
                 </div>
               )}

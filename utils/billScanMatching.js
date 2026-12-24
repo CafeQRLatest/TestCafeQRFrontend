@@ -170,6 +170,125 @@ export const resolveBillUom = (rawLabel, uoms = []) => {
     }
   }
 
-  // 3. No configured UOM fits: the user must pick one
+  // 3. No configured UOM fits: the user must pick one (or auto-create on confirm for manager roles)
   return { uom: null, matched: false, invoiceUnit };
+};
+
+/**
+ * Counts fractional decimal places on a numeric quantity value (e.g. 12 -> 0, 1.25 -> 2, 0.12345 -> 4).
+ * Capped at 4 to match Uom.MAX_PRECISION and DB CHECK (uom_precision BETWEEN 0 AND 4).
+ */
+export const countQtyDecimals = (val) => {
+  if (val === null || val === undefined || val === '') return 0;
+  const n = Number(val);
+  if (!Number.isFinite(n) || Number.isInteger(n)) return 0;
+  const s = String(n);
+  if (!s.includes('.')) return 0;
+  return Math.min(4, s.split('.')[1].replace(/0+$/, '').length);
+};
+
+export const inferUomPrecision = (quantities = []) => {
+  let max = 0;
+  for (const q of quantities) {
+    const d = countQtyDecimals(q);
+    if (d > max) max = d;
+  }
+  return Math.min(4, max);
+};
+
+/**
+ * Clamps vendor fields to Vendor.java column lengths and trims whitespace.
+ * Preserves null/undefined for omitted financial fields so updates stay non-destructive.
+ */
+export const clampVendorPayload = (draft = {}, existing = null) => {
+  const cut = (v, max) => {
+    const s = cleanStr(v);
+    return s ? s.slice(0, max) : (existing ? undefined : null);
+  };
+  const payload = {
+    name: cleanStr(draft.name || existing?.name).slice(0, 200),
+    contactPerson: cut(draft.contactPerson, 150),
+    phone: cut(draft.phone, 50),
+    email: cut(draft.email, 255),
+    gstin: cut(draft.gstin, 50),
+    address: cleanStr(draft.address) || (existing ? undefined : null),
+  };
+  if (existing) {
+    // Non-destructive: only fill blank fields or explicitly edited values, preserving financials.
+    return {
+      ...payload,
+      contactPerson: cleanStr(draft.contactPerson) ? cleanStr(draft.contactPerson).slice(0, 150) : (existing.contactPerson ?? null),
+      phone: cleanStr(draft.phone) ? cleanStr(draft.phone).slice(0, 50) : (existing.phone ?? null),
+      email: cleanStr(draft.email) ? cleanStr(draft.email).slice(0, 255) : (existing.email ?? null),
+      gstin: cleanStr(draft.gstin) ? cleanStr(draft.gstin).slice(0, 50) : (existing.gstin ?? null),
+      address: cleanStr(draft.address) ? cleanStr(draft.address) : (existing.address ?? null),
+      openingBalance: existing.openingBalance ?? 0,
+      creditLimit: existing.creditLimit ?? 0,
+      pricelistId: existing.pricelistId ?? null,
+      isActive: existing.isActive ?? existing.isactive ?? 'Y',
+      isactive: existing.isactive ?? existing.isActive ?? 'Y',
+    };
+  }
+  return {
+    ...payload,
+    isActive: 'Y',
+    isactive: 'Y',
+  };
+};
+
+/**
+ * Finds an existing vendor matching GSTIN first, then phone digits, then normalized name.
+ */
+export const matchVendorSmart = (info = {}, vendors = [], matchByNameFn = null) => {
+  const gstin = cleanStr(info.gstin || info.supplierGstin).replace(/\s+/g, '').toUpperCase();
+  if (gstin && gstin.length >= 10) {
+    const byGstin = vendors.find(v => cleanStr(v?.gstin).replace(/\s+/g, '').toUpperCase() === gstin);
+    if (byGstin) return byGstin;
+  }
+  const phoneDigits = cleanStr(info.phone || info.supplierPhone).replace(/\D/g, '');
+  if (phoneDigits && phoneDigits.length >= 7) {
+    const tail = phoneDigits.slice(-10);
+    const byPhone = vendors.find(v => {
+      const vp = cleanStr(v?.phone).replace(/\D/g, '');
+      return vp && vp.length >= 7 && vp.slice(-10) === tail;
+    });
+    if (byPhone) return byPhone;
+  }
+  const name = cleanStr(info.name || info.supplierName);
+  if (name && typeof matchByNameFn === 'function') {
+    return matchByNameFn(name, vendors);
+  }
+  if (name) {
+    const key = normalizeKey(name);
+    return vendors.find(v => normalizeKey(v?.name) === key) || null;
+  }
+  return null;
+};
+
+/**
+ * Distributes an exact total across weighted buckets using largest-remainder rounding
+ * so Σ(allocated) === targetTotal to the exact decimal place (dp).
+ */
+export const allocateProportional = (weights = [], targetTotal = 0, dp = 2) => {
+  const factor = 10 ** dp;
+  const targetUnits = Math.round(Number(targetTotal || 0) * factor);
+  if (!weights.length || targetUnits === 0) return weights.map(() => 0);
+
+  const totalWeight = weights.reduce((s, w) => s + Math.max(0, Number(w || 0)), 0);
+  if (totalWeight <= 0) return weights.map(() => 0);
+
+  const raw = weights.map((w, idx) => {
+    const exact = (Math.max(0, Number(w || 0)) / totalWeight) * targetUnits;
+    const flo = Math.floor(exact);
+    return { idx, flo, rem: exact - flo };
+  });
+
+  let remainder = targetUnits - raw.reduce((s, r) => s + r.flo, 0);
+  const byRem = [...raw].sort((a, b) => b.rem - a.rem);
+  for (let i = 0; i < byRem.length && remainder > 0; i++) {
+    byRem[i].flo += 1;
+    remainder -= 1;
+  }
+
+  return raw.map(r => r.flo / factor);
 };

@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { cleanStr, normalizeKey, matchBillItem, isIngredientProduct, resolveBillUom, parseBillDate } from './billScanMatching';
+import { cleanStr, normalizeKey, matchBillItem, isIngredientProduct, resolveBillUom, parseBillDate, matchVendorSmart } from './billScanMatching';
 
 export const PURCHASE_TEMPLATE_HEADERS = [
   'Product Name',
@@ -77,9 +77,17 @@ export const PURCHASE_FIELD_DEFS = [
   { key: 'discountAmt', label: 'Discount Amount', required: false, aliases: ['discount amount', 'disc amt', 'disc amount', 'discount val'] },
   { key: 'taxableAmount', label: 'Taxable Amount', required: false, aliases: ['taxable amount', 'taxable value', 'taxable val', 'net basic', 'sub total'] },
   { key: 'taxAmount', label: 'Tax Amount', required: false, aliases: ['tax amount', 'gst amount', 'total gst', 'vat amount', 'tax val'] },
+  { key: 'cgstAmount', label: 'CGST Amount', required: false, aliases: ['cgst amount', 'cgst amt', 'cgst value'] },
+  { key: 'sgstAmount', label: 'SGST / UTGST Amount', required: false, aliases: ['sgst amount', 'sgst amt', 'utgst amount', 'sgst value'] },
+  { key: 'igstAmount', label: 'IGST Amount', required: false, aliases: ['igst amount', 'igst amt', 'igst value'] },
   { key: 'totalAmount', label: 'Line Total (Incl. Tax)', required: false, aliases: ['total amount (incl. gst)', 'total amount', 'total value', 'net amount', 'line total', 'amount', 'val'] },
+  { key: 'roundOff', label: 'Round Off', required: false, aliases: ['round off', 'roundoff', 'rounding'] },
   { key: 'sellingPrice', label: 'Selling Price (Optional)', required: false, aliases: ['selling price', 'sale price', 'retail price', 'mrp'] },
   { key: 'supplier', label: 'Supplier / Vendor', required: false, aliases: ['supplier', 'supplier name', 'vendor', 'vendor name', 'party name', 'party'] },
+  { key: 'supplierContactPerson', label: 'Supplier Contact Person', required: false, aliases: ['contact person', 'supplier contact', 'vendor contact', 'contact name'] },
+  { key: 'supplierPhone', label: 'Supplier Phone', required: false, aliases: ['supplier phone', 'vendor phone', 'phone', 'mobile', 'contact number', 'contact no', 'tel'] },
+  { key: 'supplierEmail', label: 'Supplier Email', required: false, aliases: ['supplier email', 'vendor email', 'email', 'e-mail'] },
+  { key: 'supplierAddress', label: 'Supplier Address', required: false, aliases: ['supplier address', 'vendor address', 'address'] },
   { key: 'supplierGstin', label: 'Supplier GSTIN / Tax ID', required: false, aliases: ['supplier gstin', 'vendor gstin', 'gstin', 'party gstin', 'vat id', 'tax id'] },
   { key: 'invoiceNo', label: 'Invoice / Bill No.', required: false, aliases: ['invoice no.', 'invoice no', 'invoice number', 'bill no.', 'bill no', 'bill number', 'voucher no', 'reference', 'ref no'] },
   { key: 'invoiceDate', label: 'Invoice Date', required: false, aliases: ['invoice date', 'bill date', 'purchase date', 'order date', 'date'] },
@@ -94,8 +102,6 @@ const HEADER_DETECT_KEYWORDS = [
 ];
 
 const FOOTER_LABEL_RE = /^(sub\s*total|subtotal|grand\s*total|total|round\s*off|rounding|cgst|sgst|igst|utgst|freight|packing|tax\s*summary|summary)\b/i;
-
-const STANDARD_TAX_SLABS = [0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 9, 12, 14, 18, 28];
 
 const COMPANY_SUFFIXES_RE = /\b(private limited|pvt\.?\s*ltd\.?|limited|ltd\.?|llp|llc|inc\.?|corp\.?|corporation|enterprises|enterprise|traders|trading|co\.?)\b/gi;
 
@@ -261,7 +267,7 @@ export const extractSheetTable = (sheet) => {
   return { headerRowIndex, headers, rows };
 };
 
-export const autoMapColumns = (headers = []) => {
+export const autoMapColumns = (headers = [], sampleRows = []) => {
   const mapping = {};
   const normalizedHeaders = headers.map(h => ({
     raw: h,
@@ -293,6 +299,34 @@ export const autoMapColumns = (headers = []) => {
     if (partial) {
       mapping[field.key] = partial.raw;
       takenHeaders.add(partial.raw);
+    }
+  }
+
+  // Mathematical disambiguation for generic "Amount" / "Value" headers:
+  // If sample rows show Amount === Qty × Rate while Tax % > 0, the column is pre-tax taxable value
+  // (standard Tally/ERP export such as eskimo_invoice_FTX-B2B-94.csv), NOT tax-inclusive line total.
+  const rateCol = mapping.rateExcl || mapping.rateGeneric;
+  if (sampleRows.length > 0 && mapping.totalAmount && !mapping.taxableAmount && mapping.quantity && rateCol) {
+    let preTaxMatches = 0;
+    let inclMatches = 0;
+    for (const r of sampleRows.slice(0, 25)) {
+      const qty = toNum(r[mapping.quantity], NaN);
+      const rate = toNum(r[rateCol], NaN);
+      const amt = toNum(r[mapping.totalAmount], NaN);
+      const explicitTax = mapping.taxRate ? toNum(r[mapping.taxRate], NaN) : NaN;
+      const splitTax = (mapping.cgstRate ? toNum(r[mapping.cgstRate], 0) : 0)
+        + (mapping.sgstRate ? toNum(r[mapping.sgstRate], 0) : 0)
+        + (mapping.igstRate ? toNum(r[mapping.igstRate], 0) : 0);
+      const tRate = Number.isFinite(explicitTax) ? explicitTax : splitTax;
+      if (!(qty > 0 && rate > 0 && amt > 0 && tRate > 0)) continue;
+      const gross = qty * rate;
+      const grossIncl = gross * (1 + tRate / 100);
+      if (Math.abs(gross - amt) <= 0.05) preTaxMatches += 1;
+      else if (Math.abs(grossIncl - amt) <= 0.05) inclMatches += 1;
+    }
+    if (preTaxMatches > 0 && preTaxMatches >= inclMatches) {
+      mapping.taxableAmount = mapping.totalAmount;
+      delete mapping.totalAmount;
     }
   }
 
@@ -345,13 +379,9 @@ export const recalculateImportedLine = (line, field, value, decimals = 2) => {
   const lineTotal = roundDp(taxable + taxAmount, decimals);
   const newRateIncl = roundDp(unitPrice * (1 + taxRate / 100), decimals);
 
+  // Never synthesize or overwrite Selling Price from Cost/Tax on edit (Q1 / Issue 4).
   if (field === 'unitPrice' || field === 'taxRate') {
-    const wasTrackingIncl = Math.abs(toNum(line.sellingPrice, 0) - toNum(line.rateIncl, 0)) < 0.05;
-    if (!line.isIngredient && (wasTrackingIncl || toNum(line.sellingPrice, 0) === 0)) {
-      updated.sellingPrice = newRateIncl;
-    }
     updated.rateIncl = newRateIncl;
-    updated.mrp = newRateIncl;
   }
 
   updated.taxAmount = taxAmount;
@@ -362,14 +392,6 @@ export const recalculateImportedLine = (line, field, value, decimals = 2) => {
     : 0;
   updated.warnings = computeLineWarnings(updated);
   return updated;
-};
-
-const snapStandardTaxRate = (rawRate) => {
-  if (!Number.isFinite(rawRate) || rawRate <= 0) return 0;
-  for (const slab of STANDARD_TAX_SLABS) {
-    if (Math.abs(rawRate - slab) <= 0.15) return slab;
-  }
-  return roundDp(rawRate, 2);
 };
 
 export const matchPurchaseCatalogProduct = (row, products = []) => {
@@ -414,9 +436,21 @@ export const normalizePurchaseRow = (row, mapping, options = {}) => {
   const sgstRate = mapping.sgstRate ? toNum(getVal('sgstRate'), 0) : 0;
   const igstRate = mapping.igstRate ? toNum(getVal('igstRate'), 0) : 0;
 
-  const taxableCol = mapping.taxableAmount ? toNum(getVal('taxableAmount'), NaN) : NaN;
-  const taxAmtCol = mapping.taxAmount ? toNum(getVal('taxAmount'), NaN) : NaN;
-  const totalAmtCol = mapping.totalAmount ? toNum(getVal('totalAmount'), NaN) : NaN;
+  let taxableCol = mapping.taxableAmount ? toNum(getVal('taxableAmount'), NaN) : NaN;
+  const rawTaxAmtCol = mapping.taxAmount ? toNum(getVal('taxAmount'), NaN) : NaN;
+  const cgstAmtCol = mapping.cgstAmount ? toNum(getVal('cgstAmount'), NaN) : NaN;
+  const sgstAmtCol = mapping.sgstAmount ? toNum(getVal('sgstAmount'), NaN) : NaN;
+  const igstAmtCol = mapping.igstAmount ? toNum(getVal('igstAmount'), NaN) : NaN;
+  const hasSplitTaxAmt = [cgstAmtCol, sgstAmtCol, igstAmtCol].some(Number.isFinite);
+  const taxAmtCol = Number.isFinite(rawTaxAmtCol)
+    ? rawTaxAmtCol
+    : (hasSplitTaxAmt
+      ? (Number.isFinite(cgstAmtCol) ? cgstAmtCol : 0)
+        + (Number.isFinite(sgstAmtCol) ? sgstAmtCol : 0)
+        + (Number.isFinite(igstAmtCol) ? igstAmtCol : 0)
+      : NaN);
+  let totalAmtCol = mapping.totalAmount ? toNum(getVal('totalAmount'), NaN) : NaN;
+  const roundOffCol = mapping.roundOff ? toNum(getVal('roundOff'), NaN) : NaN;
 
   let taxRate = 0;
   if (Number.isFinite(explicitTaxRate) && explicitTaxRate >= 0) {
@@ -426,7 +460,8 @@ export const normalizePurchaseRow = (row, mapping, options = {}) => {
   } else if (igstRate > 0) {
     taxRate = roundDp(igstRate, 2);
   } else if (Number.isFinite(taxableCol) && taxableCol > 0 && Number.isFinite(taxAmtCol) && taxAmtCol > 0) {
-    taxRate = snapStandardTaxRate((taxAmtCol / taxableCol) * 100);
+    // Preserve exact ratio from uploaded data — never snap to a hardcoded slab.
+    taxRate = roundDp((taxAmtCol / taxableCol) * 100, 2);
   }
 
   const rateExclCol = mapping.rateExcl ? toNum(getVal('rateExcl'), NaN) : NaN;
@@ -434,6 +469,15 @@ export const normalizePurchaseRow = (row, mapping, options = {}) => {
   const rateGenCol = mapping.rateGeneric ? toNum(getVal('rateGeneric'), NaN) : NaN;
   const discountPct = mapping.discountPct ? Math.max(0, toNum(getVal('discountPct'), 0)) : 0;
   const discountAmtCol = mapping.discountAmt ? Math.max(0, toNum(getVal('discountAmt'), 0)) : 0;
+
+  // Row-level safeguard if caller passed autoMapColumns(headers) without sampleRows
+  if (!Number.isFinite(taxableCol) && !Number.isFinite(taxAmtCol) && Number.isFinite(totalAmtCol) && qty > 0 && taxRate > 0) {
+    const candidateRate = Number.isFinite(rateExclCol) ? rateExclCol : (rateAssumption === 'EXCLUSIVE' ? rateGenCol : NaN);
+    if (Number.isFinite(candidateRate) && candidateRate > 0 && Math.abs(qty * candidateRate - totalAmtCol) <= 0.05) {
+      taxableCol = totalAmtCol;
+      totalAmtCol = NaN;
+    }
+  }
 
   const mult = 1 + taxRate / 100;
   let effectiveExcl = Number.isFinite(rateExclCol) && rateExclCol >= 0 ? rateExclCol : NaN;
@@ -450,8 +494,10 @@ export const normalizePurchaseRow = (row, mapping, options = {}) => {
   let unitPrice = 0;
   let discountAmount = 0;
 
+  // Keep 4dp precision on unitPrice so back-calculated ex-tax rates (e.g. 23.62 / 1.05 = 22.4952)
+  // never round up to 22.50 before multiplying by quantity.
   if (Number.isFinite(effectiveExcl) && effectiveExcl > 0) {
-    unitPrice = roundDp(effectiveExcl, decimals);
+    unitPrice = roundDp(effectiveExcl, 4);
   } else if (Number.isFinite(effectiveIncl) && effectiveIncl > 0) {
     const lineInclApprox = qty * effectiveIncl;
     const isPostDiscountIncl =
@@ -464,17 +510,17 @@ export const normalizePurchaseRow = (row, mapping, options = {}) => {
       qty > 0;
 
     unitPrice = isPostDiscountIncl
-      ? roundDp((taxableCol / (1 - discountPct / 100)) / qty, decimals)
-      : roundDp(effectiveIncl / mult, decimals);
+      ? roundDp((taxableCol / (1 - discountPct / 100)) / qty, 4)
+      : roundDp(effectiveIncl / mult, 4);
   } else if (qty > 0 && Number.isFinite(taxableCol) && taxableCol > 0) {
     unitPrice = discountPct > 0 && discountPct < 100
-      ? roundDp((taxableCol / (1 - discountPct / 100)) / qty, decimals)
-      : roundDp(taxableCol / qty, decimals);
+      ? roundDp((taxableCol / (1 - discountPct / 100)) / qty, 4)
+      : roundDp(taxableCol / qty, 4);
   } else if (qty > 0 && Number.isFinite(totalAmtCol) && totalAmtCol > 0) {
-    unitPrice = roundDp((totalAmtCol / mult) / qty, decimals);
+    unitPrice = roundDp((totalAmtCol / mult) / qty, 4);
   }
 
-  const gross = qty * unitPrice;
+  const gross = roundDp(qty * unitPrice, decimals);
   if (discountAmtCol > 0) {
     discountAmount = roundDp(discountAmtCol, decimals);
   } else if (Number.isFinite(taxableCol) && gross > 0 && (discountPct > 0 || taxableCol < gross - 0.05)) {
@@ -484,10 +530,23 @@ export const normalizePurchaseRow = (row, mapping, options = {}) => {
     discountAmount = roundDp(gross * (discountPct / 100), decimals);
   }
 
-  const computedSub = Math.max(0, gross - discountAmount);
-  const taxAmount = Number.isFinite(taxAmtCol) && taxAmtCol >= 0 && (taxRate > 0 || taxAmtCol === 0)
+  const computedSub = (Number.isFinite(taxableCol) && discountPct === 0 && discountAmtCol === 0 && Math.abs(gross - taxableCol) <= 0.05)
+    ? roundDp(taxableCol, decimals)
+    : Math.max(0, roundDp(gross - discountAmount, decimals));
+
+  let taxAmount = Number.isFinite(taxAmtCol) && taxAmtCol >= 0 && (taxRate > 0 || taxAmtCol === 0)
     ? roundDp(taxAmtCol, decimals)
     : roundDp((computedSub * taxRate) / 100, decimals);
+
+  // When an inclusive rate matches exact line total within rounding tolerance, preserve exact total (e.g. 283.44, not 283.50)
+  const expectedInclFromRate = Number.isFinite(effectiveIncl) && effectiveIncl > 0 && discountPct === 0 && discountAmtCol === 0
+    ? roundDp(qty * effectiveIncl, decimals)
+    : NaN;
+  if (!Number.isFinite(taxAmtCol) && Number.isFinite(expectedInclFromRate) && Math.abs((computedSub + taxAmount) - expectedInclFromRate) <= 0.05) {
+    taxAmount = roundDp(Math.max(0, expectedInclFromRate - computedSub), decimals);
+  } else if (!Number.isFinite(taxAmtCol) && Number.isFinite(totalAmtCol) && Math.abs((computedSub + taxAmount) - totalAmtCol) <= 0.05) {
+    taxAmount = roundDp(Math.max(0, totalAmtCol - computedSub), decimals);
+  }
 
   const lineTotal = roundDp(computedSub + taxAmount, decimals);
   const mathDelta = Number.isFinite(totalAmtCol) && totalAmtCol >= 0
@@ -499,12 +558,16 @@ export const normalizePurchaseRow = (row, mapping, options = {}) => {
       ? roundDp(effectiveIncl, decimals)
       : roundDp(unitPrice * mult, decimals);
 
+  // Q1 Option A / Issue 4: NEVER fabricate a selling price when omitted from uploaded data.
   const sellingPriceCol = mapping.sellingPrice ? toNum(getVal('sellingPrice'), NaN) : NaN;
-  const sellingPrice = Number.isFinite(sellingPriceCol) && sellingPriceCol > 0
-    ? roundDp(sellingPriceCol, decimals)
-    : (defaultIsIngredient ? 0 : rateInclForCatalog);
+  const hasSellingPrice = Number.isFinite(sellingPriceCol) && sellingPriceCol > 0;
+  const sellingPrice = hasSellingPrice ? roundDp(sellingPriceCol, decimals) : '';
 
   const supplierName = cleanStr(getVal('supplier'), defaultSupplierName) || defaultSupplierName;
+  const supplierContactPerson = cleanStr(getVal('supplierContactPerson'));
+  const supplierPhone = cleanStr(getVal('supplierPhone'));
+  const supplierEmail = cleanStr(getVal('supplierEmail'));
+  const supplierAddress = cleanStr(getVal('supplierAddress'));
   const supplierGstin = cleanStr(getVal('supplierGstin'));
   const invoiceNo = sanitizeCodeText(getVal('invoiceNo')) || cleanStr(defaultInvoiceNo);
   const rawDate = getVal('invoiceDate');
@@ -531,11 +594,17 @@ export const normalizePurchaseRow = (row, mapping, options = {}) => {
     taxAmount,
     lineTotal,
     rawTotalAmount: Number.isFinite(totalAmtCol) ? totalAmtCol : lineTotal,
-    rawTaxableAmount: Number.isFinite(taxableCol) ? taxableCol : roundDp(computedSub, decimals),
+    rawTaxableAmount: Number.isFinite(taxableCol) ? taxableCol : computedSub,
+    billRoundOff: Number.isFinite(roundOffCol) ? roundDp(roundOffCol, decimals) : 0,
     mathDelta,
     sellingPrice,
-    mrp: rateInclForCatalog,
+    hasSellingPrice,
+    mrp: hasSellingPrice ? roundDp(sellingPriceCol, decimals) : 0,
     supplierName,
+    supplierContactPerson,
+    supplierPhone,
+    supplierEmail,
+    supplierAddress,
     supplierGstin,
     invoiceNo,
     invoiceDate: parsedDate,
@@ -604,12 +673,15 @@ export const buildBulkProductRequests = (lines = [], options = {}) => {
       : { name: uomLabel, shortName: uomLabel };
 
     const taxRate = roundDp(toNum(line.taxRate, 0), 2);
-    const baseSelling = toNum(line.sellingPrice, 0) > 0
-      ? toNum(line.sellingPrice, 0)
-      : roundDp(toNum(line.unitPrice, 0) * (1 + taxRate / 100), 2);
+    const explicitSell = toNum(line.sellingPrice, 0);
+    const hasMarkup = Math.max(0, toNum(markupPct, 0)) > 0;
     const effectivePrice = line.isIngredient
       ? 0
-      : roundDp(baseSelling * (1 + Math.max(0, toNum(markupPct, 0)) / 100), 2);
+      : (explicitSell > 0
+        ? roundDp(explicitSell * (1 + Math.max(0, toNum(markupPct, 0)) / 100), 2)
+        : (hasMarkup
+          ? roundDp(toNum(line.unitPrice, 0) * (1 + taxRate / 100) * (1 + Math.max(0, toNum(markupPct, 0)) / 100), 2)
+          : 0));
 
     uniqueByProductKey.set(key, {
       key,
@@ -619,7 +691,7 @@ export const buildBulkProductRequests = (lines = [], options = {}) => {
         taxCode: sanitizeCodeText(line.hsnCode) || null,
         taxRate,
         purchaseTaxRate: taxRate,
-        costPrice: roundDp(toNum(line.unitPrice, 0), 2),
+        costPrice: roundDp(toNum(line.unitPrice, 0), 4),
         price: effectivePrice,
         mrp: toNum(line.mrp, 0) > 0 ? roundDp(line.mrp, 2) : effectivePrice,
         category: { name: cleanStr(line.category, 'General') || 'General' },
@@ -665,11 +737,19 @@ export const groupRowsIntoPurchaseOrders = (lines = [], options = {}) => {
       const overrideId = vendorOverrides[groupKey] || vendorOverrides[vendorKey];
       const matchedVendor = overrideId
         ? vendors.find(v => String(v.id) === String(overrideId))
-        : matchVendorName(line.supplierName, vendors);
+        : matchVendorSmart(
+          { name: line.supplierName, gstin: line.supplierGstin, phone: line.supplierPhone },
+          vendors,
+          matchVendorName
+        );
       groupsMap.set(groupKey, {
         groupKey,
         vendorKey,
         supplierName: line.supplierName || '',
+        supplierContactPerson: line.supplierContactPerson || '',
+        supplierPhone: line.supplierPhone || '',
+        supplierEmail: line.supplierEmail || '',
+        supplierAddress: line.supplierAddress || '',
         supplierGstin: line.supplierGstin || '',
         vendorId: matchedVendor ? String(matchedVendor.id) : (overrideId ? String(overrideId) : ''),
         invoiceNo,
@@ -683,6 +763,10 @@ export const groupRowsIntoPurchaseOrders = (lines = [], options = {}) => {
     const grp = groupsMap.get(groupKey);
     grp.allLines.push(line);
     if (line.selected) {
+      if (!grp.supplierContactPerson && line.supplierContactPerson) grp.supplierContactPerson = line.supplierContactPerson;
+      if (!grp.supplierPhone && line.supplierPhone) grp.supplierPhone = line.supplierPhone;
+      if (!grp.supplierEmail && line.supplierEmail) grp.supplierEmail = line.supplierEmail;
+      if (!grp.supplierAddress && line.supplierAddress) grp.supplierAddress = line.supplierAddress;
       if (!grp.supplierGstin && line.supplierGstin) grp.supplierGstin = line.supplierGstin;
       if (!grp.invoiceDate && line.invoiceDate) grp.invoiceDate = line.invoiceDate;
       if (line.notes) grp.noteSet.add(line.notes);
@@ -706,8 +790,12 @@ export const groupRowsIntoPurchaseOrders = (lines = [], options = {}) => {
       grp.lines.reduce((s, l) => s + toNum(l.taxAmount), 0),
       decimals
     );
+    const billRoundOff = roundDp(
+      grp.lines.reduce((s, l) => s + toNum(l.billRoundOff), 0),
+      decimals
+    );
     const grandTotal = roundDp(
-      grp.lines.reduce((s, l) => s + toNum(l.lineTotal), 0),
+      grp.lines.reduce((s, l) => s + toNum(l.lineTotal), 0) + billRoundOff,
       decimals
     );
 
@@ -737,6 +825,7 @@ export const groupRowsIntoPurchaseOrders = (lines = [], options = {}) => {
       grossSubtotal: subtotalBeforeDisc,
       totalDiscountAmount,
       totalTaxAmount,
+      billRoundOff,
       grandTotal,
       zeroCostCount,
       missingHsnCount,

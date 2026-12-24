@@ -14,8 +14,14 @@ const BILL_SCHEMA = {
   type: "OBJECT",
   properties: {
     supplierName: { type: "STRING" },
+    supplierContactPerson: { type: "STRING" },
+    supplierPhone: { type: "STRING" },
+    supplierEmail: { type: "STRING" },
+    supplierAddress: { type: "STRING" },
+    supplierGstin: { type: "STRING" },
     invoiceNumber: { type: "STRING" },
     invoiceDate: { type: "STRING" },
+    taxMode: { type: "STRING" },
     items: {
       type: "ARRAY",
       items: {
@@ -26,6 +32,8 @@ const BILL_SCHEMA = {
           quantity: { type: "NUMBER" },
           unitOfMeasure: { type: "STRING" },
           unitPrice: { type: "NUMBER" },
+          discountAmount: { type: "NUMBER" },
+          taxableAmount: { type: "NUMBER" },
           taxRate: { type: "NUMBER" },
           taxAmount: { type: "NUMBER" },
           lineTotal: { type: "NUMBER" },
@@ -36,7 +44,12 @@ const BILL_SCHEMA = {
       },
     },
     subtotal: { type: "NUMBER" },
+    discountTotal: { type: "NUMBER" },
+    cgstTotal: { type: "NUMBER" },
+    sgstTotal: { type: "NUMBER" },
+    igstTotal: { type: "NUMBER" },
     taxTotal: { type: "NUMBER" },
+    roundOff: { type: "NUMBER" },
     grandTotal: { type: "NUMBER" },
   },
   required: ["items"],
@@ -81,10 +94,17 @@ You are an expert procurement and accounting AI specializing in restaurant, cafe
 The image provided may be a printed tax invoice, a cash receipt, or a HANDWRITTEN supplier chit/bill. Decipher handwriting, cursive writing, abbreviations, brand names, and regional terms accurately.
 
 Tasks:
-1. Extract the Supplier/Vendor Name (from header, logo, or stamp, e.g. "MEGHA AGENCY"). If not visible, return "".
-2. Extract the Supplier Invoice / Bill Number / Reference (e.g. "V-6537"). If not visible, return "".
-3. Extract the Invoice Date (format as YYYY-MM-DD or ISO string if readable, e.g. "2026-10-16"). If missing, return "".
-4. Extract EVERY SINGLE line item purchased across the ENTIRE invoice table:
+1. Extract ALL Seller/Supplier/Vendor details (from the top header/logo/stamp — NOT the "Buyer / Bill to" section!):
+   - "supplierName": Company / business name (e.g. "FRUITEX AGRO PRIVATE LIMITED 2025-26"). Return "" if absent.
+   - "supplierContactPerson": Individual contact person name if printed, else "".
+   - "supplierPhone": Seller contact phone/mobile number(s) (e.g. "9745637363"), else "".
+   - "supplierEmail": Seller email address (e.g. "yasinvp@gmail.com"), else "".
+   - "supplierAddress": Complete seller address with city, state, PIN/postal code, else "".
+   - "supplierGstin": Seller GSTIN / UIN / VAT / Tax ID (e.g. "32AAECF9793L1Z1"), else "".
+2. Extract the Supplier Invoice / Bill Number / Reference (e.g. "FTX-B2B/94"). If not visible, return "".
+3. Extract the Invoice Date (format as YYYY-MM-DD or ISO string if readable, e.g. "2026-12-21"). If missing, return "".
+4. Set "taxMode": "EXCLUSIVE" if line rates/amounts are BEFORE tax (GST/VAT added in footer), "INCLUSIVE" if tax is already included inside line rates/amounts, or "UNKNOWN".
+5. Extract EVERY SINGLE line item purchased across the ENTIRE invoice table:
    - "name": The COMPLETE, FULL, and DESCRIPTIVE product name preserving all specifications: brand/sub-brand prefix (e.g., "Britannia", "B GD", "B50-50"), product title, flavor/variety, net weight/grammage (e.g., "200g", "150g", "300g"), and pack configuration / packet count (e.g., "x20p", "*16p", "60P", "72p").
      CRITICAL: TRIM and EXCLUDE any printed retail price / MRP suffix (e.g. trim "Rs 45", "RS 40", "Rs 25", "Rs 10", "MRP 50", "(Rs 45)", etc.) from the product name, as that price belongs to the rate/price column.
      Examples:
@@ -97,11 +117,21 @@ Tasks:
    - "quantity": Number purchased. On wholesale invoices with both "Qty CB" (Carton Box) and "Qty NO" (Packets/Pieces), use "Qty NO" if it represents the billed individual units/packets, otherwise use the billed quantity. If unreadable, default to 1.
    - "unitOfMeasure": The unit EXACTLY as printed on the invoice for that line (e.g. "PKT", "PCS", "NOS", "KG", "GMS", "CTN", "DOZ", "LTR"). Copy the printed label; do not translate, expand or standardise it. Return "" if the invoice prints no unit.
    - "unitPrice": Cost price / rate per unit. If only the line total is given, calculate unitPrice = lineTotal / quantity.
+   - "discountAmount": Per-line discount amount if printed on that row (0 if none).
+   - "taxableAmount": Pre-tax value for that row (if printed Amount === Quantity × Rate before footer GST, set taxableAmount to that printed Amount).
    - "taxRate": Total tax rate percentage for the line (GST, VAT or sales tax, whatever the bill shows). When the tax is split into parts (e.g. Indian CGST 2.5% + SGST 2.5%), add the parts together (e.g. 5.0). If the bill shows no tax for the line, return 0.
-   - "taxAmount": Total tax on this line.
-   - "lineTotal": Total payable for this line item (Net Value / Total after discounts and taxes).
+   - "taxAmount": Total tax printed specifically on this row (0 if tax is only printed in the invoice footer / Tax Analysis section).
+   - "lineTotal": Printed Amount/Total for this row. IMPORTANT: on Tally / Indian tax invoices where Amount = Quantity × Rate and CGST/SGST are added at the bottom, keep the printed Amount and set "taxMode": "EXCLUSIVE".
    - "isIngredientLikely": Set to TRUE if this is a raw cooking material, food ingredient, vegetable, dairy, oil, meat, grain, spice, bakery raw material, or packaging item used to prepare cafe dishes. Set to FALSE if it is a pre-packaged finished good for direct retail resale (e.g., packaged biscuits, snacks, canned soda, bottled beverage, prepackaged chips).
-5. Extract totals: "subtotal" (Taxable Value sum), "taxTotal" (Total Tax sum), "grandTotal" (Invoice Net Total). If totals are unreadable, calculate from the sum of line items.
+6. Extract EXACT footer totals (never round off the final invoice total!):
+   - "subtotal": Pre-discount goods total (or Taxable Value sum if no separate pre-discount subtotal exists).
+   - "discountTotal": Invoice-level discount such as "Less : Discount Allowed (-)617.40" as a POSITIVE number (e.g. 617.40). Return 0 if none.
+   - "cgstTotal": Printed CGST total (e.g. 138.98), else 0.
+   - "sgstTotal": Printed SGST/UTGST total (e.g. 138.98), else 0.
+   - "igstTotal": Printed IGST total, else 0.
+   - "taxTotal": Exact Total Tax printed in the bill / Tax Analysis (e.g. 277.96).
+   - "roundOff": Signed invoice-level round-off adjustment (positive e.g. 0.02 if added to reach total, negative e.g. -0.02 if subtracted). Return 0 if none.
+   - "grandTotal": EXACT final payable Invoice Net Total printed on the bill (e.g. 5836.94).
 
 Important Rules:
 - Extract EVERY line item in the table from top to bottom. Do NOT omit or stop after a few items. If the invoice has 23 items, extract all 23 items!
@@ -279,6 +309,32 @@ function toPrice(value) {
   return Number.isFinite(price) ? Math.max(0, price) : 0;
 }
 
+function toSignedNumber(value) {
+  const n = Number.parseFloat(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function round2(value) {
+  return Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
+}
+
+function allocateExact(weights, targetTotal) {
+  const targetPaise = Math.round(Number(targetTotal || 0) * 100);
+  if (!weights.length || targetPaise === 0) return weights.map(() => 0);
+  const sumW = weights.reduce((s, w) => s + Math.max(0, Number(w || 0)), 0);
+  if (sumW <= 0) return weights.map(() => 0);
+  const rows = weights.map((w, i) => {
+    const exact = (Math.max(0, Number(w || 0)) / sumW) * targetPaise;
+    const flo = Math.floor(exact);
+    return { i, flo, rem: exact - flo };
+  });
+  let left = targetPaise - rows.reduce((s, r) => s + r.flo, 0);
+  [...rows].sort((a, b) => b.rem - a.rem).forEach((r) => {
+    if (left > 0) { r.flo += 1; left -= 1; }
+  });
+  return rows.map((r) => r.flo / 100);
+}
+
 function toQuantity(value) {
   const qty = Number.parseFloat(value);
   return Number.isFinite(qty) && qty > 0 ? qty : 1;
@@ -314,8 +370,9 @@ function normalizeUom(uomStr) {
   return uomStr.trim().toLowerCase();
 }
 
-function normalizeBillResult(raw) {
+export function normalizeBillResult(raw) {
   const items = Array.isArray(raw?.items) ? raw.items : [];
+  const taxMode = cleanString(raw?.taxMode).toUpperCase();
 
   const normalizedItems = items
     .map((item) => {
@@ -323,47 +380,142 @@ function normalizeBillResult(raw) {
       const rawName = cleanString(item?.rawName || item?.name || '');
       const quantity = toQuantity(item?.quantity);
       let unitPrice = toPrice(item?.unitPrice);
-      let lineTotal = toPrice(item?.lineTotal);
+      const rawLineTotal = toPrice(item?.lineTotal);
+      const rawTaxable = toPrice(item?.taxableAmount);
+      const discountAmount = toPrice(item?.discountAmount);
       const taxRate = toPrice(item?.taxRate);
       let taxAmount = toPrice(item?.taxAmount);
 
-      if (lineTotal === 0 && unitPrice > 0) {
-        taxAmount = taxAmount || (unitPrice * quantity * (taxRate / 100));
-        lineTotal = (unitPrice * quantity) + taxAmount;
-      } else if (unitPrice === 0 && lineTotal > 0 && quantity > 0) {
-        unitPrice = lineTotal / quantity;
+      if (unitPrice === 0 && (rawTaxable > 0 || rawLineTotal > 0) && quantity > 0) {
+        const baseAmt = rawTaxable > 0 ? rawTaxable : (taxMode === 'INCLUSIVE' && taxRate > 0 ? rawLineTotal / (1 + taxRate / 100) : rawLineTotal);
+        unitPrice = baseAmt / quantity;
+      }
+
+      const grossAmount = round2(unitPrice * quantity);
+      const lineAppearsPreTax = taxRate > 0 && taxAmount === 0 && (
+        taxMode === 'EXCLUSIVE' ||
+        (rawLineTotal > 0 && Math.abs(rawLineTotal - grossAmount) <= 0.05) ||
+        (rawTaxable > 0 && Math.abs(rawTaxable - grossAmount) <= 0.05)
+      );
+
+      if (rawLineTotal === 0 && unitPrice > 0 && taxAmount === 0) {
+        taxAmount = round2(Math.max(0, grossAmount - discountAmount) * (taxRate / 100));
       }
 
       return {
         name: name || 'Purchase Item',
         rawName: rawName || name || 'Purchase Item',
-        quantity: Math.round(quantity * 1000) / 1000,
+        quantity: Math.round(quantity * 10000) / 10000,
         unitOfMeasure: normalizeUom(item?.unitOfMeasure),
         // The unit as printed on the bill; the client maps it to Product Management UOMs
         rawUnitOfMeasure: cleanString(item?.unitOfMeasure),
-        // Keep 4 decimals: unit prices derived from totals need them, and some currencies use 3 decimals
+        // Keep 4 decimals: unit prices derived from tax-inclusive totals need them
         unitPrice: Math.round(unitPrice * 10000) / 10000,
+        grossAmount,
+        discountAmount: round2(discountAmount),
+        taxableAmount: round2(rawTaxable > 0 ? rawTaxable : Math.max(0, grossAmount - discountAmount)),
         taxRate: Math.round(taxRate * 100) / 100,
-        taxAmount: Math.round(taxAmount * 10000) / 10000,
-        lineTotal: Math.round(lineTotal * 10000) / 10000,
+        taxAmount: round2(taxAmount),
+        lineTotal: round2(rawLineTotal || (Math.max(0, grossAmount - discountAmount) + taxAmount)),
+        _lineAppearsPreTax: lineAppearsPreTax,
         isIngredientLikely: Boolean(item?.isIngredientLikely),
         matchedCatalogItem: cleanString(item?.matchedCatalogItem),
       };
     })
     .filter((it) => it.name && (it.quantity > 0 || it.unitPrice > 0));
 
-  const subtotal = toPrice(raw?.subtotal) || normalizedItems.reduce((acc, it) => acc + (it.unitPrice * it.quantity), 0);
-  const taxTotal = toPrice(raw?.taxTotal) || normalizedItems.reduce((acc, it) => acc + it.taxAmount, 0);
-  const grandTotal = toPrice(raw?.grandTotal) || (subtotal + taxTotal);
+  // Invoice-level discount allocation (e.g., Tally "Less : Discount Allowed (-)617.40")
+  const rawDiscountTotal = Math.abs(toSignedNumber(raw?.discountTotal));
+  const lineDiscSum = round2(normalizedItems.reduce((s, it) => s + it.discountAmount, 0));
+  if (rawDiscountTotal > 0 && lineDiscSum === 0 && normalizedItems.length > 0) {
+    const allocatedDisc = allocateExact(
+      normalizedItems.map((it) => it.grossAmount),
+      rawDiscountTotal
+    );
+    normalizedItems.forEach((it, idx) => {
+      it.discountAmount = allocatedDisc[idx];
+      it.taxableAmount = round2(Math.max(0, it.grossAmount - it.discountAmount));
+    });
+  } else {
+    normalizedItems.forEach((it) => {
+      it.taxableAmount = round2(Math.max(0, it.grossAmount - it.discountAmount));
+    });
+  }
+
+  // Exact invoice-level tax reconciliation (CGST + SGST + IGST or printed taxTotal)
+  const cgstTotal = round2(toPrice(raw?.cgstTotal));
+  const sgstTotal = round2(toPrice(raw?.sgstTotal));
+  const igstTotal = round2(toPrice(raw?.igstTotal));
+  const splitTaxTotal = round2(cgstTotal + sgstTotal + igstTotal);
+  const extractedTaxTotal = round2(toPrice(raw?.taxTotal) || splitTaxTotal);
+  const currentLineTaxSum = round2(normalizedItems.reduce((s, it) => s + it.taxAmount, 0));
+
+  if (extractedTaxTotal > 0 && Math.abs(currentLineTaxSum - extractedTaxTotal) > 0.009 && normalizedItems.length > 0) {
+    const taxWeights = normalizedItems.map((it) => (it.taxRate > 0 ? it.taxableAmount * it.taxRate : 0));
+    const hasRateWeights = taxWeights.some((w) => w > 0);
+    const allocatedTax = allocateExact(
+      hasRateWeights ? taxWeights : normalizedItems.map((it) => it.taxableAmount),
+      extractedTaxTotal
+    );
+    normalizedItems.forEach((it, idx) => {
+      it.taxAmount = allocatedTax[idx];
+      it.lineTotal = round2(it.taxableAmount + it.taxAmount);
+    });
+  } else if (extractedTaxTotal === 0 && currentLineTaxSum === 0) {
+    normalizedItems.forEach((it) => {
+      if (it._lineAppearsPreTax) {
+        it.taxAmount = round2(it.taxableAmount * (it.taxRate / 100));
+        it.lineTotal = round2(it.taxableAmount + it.taxAmount);
+      } else {
+        it.lineTotal = round2(it.taxableAmount + it.taxAmount);
+      }
+    });
+  } else {
+    normalizedItems.forEach((it) => {
+      it.lineTotal = round2(it.taxableAmount + it.taxAmount);
+    });
+  }
+
+  // Strip internal helper flag
+  normalizedItems.forEach((it) => { delete it._lineAppearsPreTax; });
+
+  const sumGross = round2(normalizedItems.reduce((acc, it) => acc + it.grossAmount, 0));
+  const sumDiscount = round2(normalizedItems.reduce((acc, it) => acc + it.discountAmount, 0));
+  const taxableTotal = round2(Math.max(0, sumGross - sumDiscount));
+  const sumTax = round2(normalizedItems.reduce((acc, it) => acc + it.taxAmount, 0));
+  const subtotal = round2(sumGross || toPrice(raw?.subtotal));
+  const taxTotal = round2(extractedTaxTotal > 0 ? extractedTaxTotal : sumTax);
+
+  const rawGrand = toPrice(raw?.grandTotal);
+  let roundOff = round2(toSignedNumber(raw?.roundOff));
+  if (roundOff === 0 && rawGrand > 0 && taxableTotal > 0) {
+    const residual = round2(rawGrand - (taxableTotal + taxTotal));
+    if (Math.abs(residual) > 0 && Math.abs(residual) <= 1.0) {
+      roundOff = residual;
+    }
+  }
+  const grandTotal = round2(rawGrand > 0 ? rawGrand : (taxableTotal + taxTotal + roundOff));
 
   return {
     supplierName: cleanString(raw?.supplierName),
+    supplierContactPerson: cleanString(raw?.supplierContactPerson),
+    supplierPhone: cleanString(raw?.supplierPhone),
+    supplierEmail: cleanString(raw?.supplierEmail),
+    supplierAddress: cleanString(raw?.supplierAddress),
+    supplierGstin: cleanString(raw?.supplierGstin),
     invoiceNumber: cleanString(raw?.invoiceNumber),
     invoiceDate: cleanString(raw?.invoiceDate),
+    taxMode: taxMode || 'UNKNOWN',
     items: normalizedItems,
-    subtotal: Math.round(subtotal * 100) / 100,
-    taxTotal: Math.round(taxTotal * 100) / 100,
-    grandTotal: Math.round(grandTotal * 100) / 100,
+    subtotal,
+    discountTotal: sumDiscount,
+    taxableTotal,
+    cgstTotal,
+    sgstTotal,
+    igstTotal,
+    taxTotal,
+    roundOff,
+    grandTotal,
   };
 }
 

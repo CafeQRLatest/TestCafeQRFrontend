@@ -197,3 +197,90 @@ describe('purchaseImportParser — Vendor matching, SKU dedupe & Multi-PO groupi
     expect(groups[3].grandTotal).toBe(117.0);
   });
 });
+
+describe('purchaseImportParser — FTX-B2B/94 CSV, 4dp precision, selling price & vendor/UOM helpers', () => {
+  it('reclassifies pre-tax Amount to taxableAmount, avoids false Math Delta, and never fabricates Selling Price', () => {
+    const csv = [
+      'SI No,Invoice No,Invoice Date,Product Category,Product Name,Weight/Size,HSN/SAC,Quantity,Unit,Rate,Amount,GST Rate (%),CGST Rate (%),SGST Rate (%)',
+      '1,FTX-B2B/94,21-Dec-26,JUEASY CUP,JUEASY CUP-GRAPE 100G,100G,08119010,12,NOS,23.62,283.44,5,2.5,2.5',
+      '14,FTX-B2B/94,21-Dec-26,JUEASY TUB,JUAESY TUB-GINGERLEMON 1050G,1050G,08119010,2,NOS,118.1,236.2,5,2.5,2.5',
+      '15,FTX-B2B/94,21-Dec-26,JUEASY TUB,JUEASY TUB-STRAWBERRY 1050G,1050G,08119010,2,NOS,206.67,413.34,5,2.5,2.5',
+    ].join('\r\n');
+    const wb = readPurchaseWorkbook(new TextEncoder().encode(csv), 'eskimo_invoice_FTX-B2B-94.csv');
+    const { headers, rows } = extractSheetTable(wb.Sheets[wb.SheetNames[0]]);
+    const mapping = autoMapColumns(headers, rows);
+    expect(mapping.taxableAmount).toBe('Amount');
+    expect(mapping.totalAmount).toBeUndefined();
+
+    const parsed = parseMappedRows(rows, mapping, { rateAssumption: 'EXCLUSIVE' });
+    expect(parsed).toHaveLength(3);
+    expect(parsed[0].unitPrice).toBe(23.62);
+    expect(parsed[0].rawTaxableAmount).toBe(283.44);
+    expect(parsed[0].taxAmount).toBe(14.17);
+    expect(parsed[0].lineTotal).toBe(297.61);
+    expect(parsed[0].mathDelta).toBe(0);
+    expect(parsed[0].warnings).not.toContain('MATH_MISMATCH');
+    expect(parsed[0].sellingPrice).toBe(''); // Not fabricated when absent!
+
+    const { payload } = buildBulkProductRequests(parsed, { existingProducts: [], markupPct: 0 });
+    expect(payload[0].price).toBe(0);
+    expect(payload[0].mrp).toBe(0);
+    expect(payload[0].purchaseTaxRate).toBe(5);
+  });
+
+  it('keeps 4dp ex-tax unitPrice in Tax-Inclusive mode so 23.62 / 1.05 * 12 stays 283.44 (not 283.50)', () => {
+    const mapping = autoMapColumns(['Product Name', 'Qty', 'Rate', 'GST Rate (%)']);
+    const [row] = parseMappedRows(
+      [{ 'Product Name': 'JUEASY CUP-GRAPE 100G', Qty: 12, Rate: 23.62, 'GST Rate (%)': 5 }],
+      mapping,
+      { rateAssumption: 'INCLUSIVE' }
+    );
+    expect(row.unitPrice).toBe(22.4952);
+    expect(row.rawTaxableAmount).toBe(269.94);
+    expect(row.taxAmount).toBe(13.5);
+    expect(row.lineTotal).toBe(283.44);
+    expect(row.sellingPrice).toBe('');
+  });
+
+  it('sums split CGST/SGST amount columns and keeps exact non-standard tax rate without snapping', () => {
+    const mapping = autoMapColumns(['Product Name', 'Qty', 'Taxable Value', 'CGST Amount', 'SGST Amount']);
+    const [row] = parseMappedRows(
+      [{ 'Product Name': 'Specialty Syrup', Qty: 1, 'Taxable Value': 100, 'CGST Amount': 2.55, 'SGST Amount': 2.55 }],
+      mapping
+    );
+    expect(row.taxAmount).toBe(5.1);
+    expect(row.taxRate).toBe(5.1); // Exact, NOT snapped to 5.0
+    expect(row.lineTotal).toBe(105.1);
+  });
+
+  it('extracts supplier contact fields and merges non-destructively with clampVendorPayload and inferUomPrecision', () => {
+    const { inferUomPrecision, clampVendorPayload } = require('../billScanMatching');
+    expect(inferUomPrecision([12, 10, 2])).toBe(0);
+    expect(inferUomPrecision([1.25, 2])).toBe(2);
+    expect(inferUomPrecision([0.123456])).toBe(4);
+
+    const existing = {
+      id: 'v-9',
+      name: 'FRUITEX AGRO PRIVATE LIMITED 2025-26',
+      phone: '',
+      email: '',
+      gstin: '',
+      openingBalance: 1500,
+      creditLimit: 50000,
+      pricelistId: 'pl-1',
+      isactive: 'Y',
+    };
+    const merged = clampVendorPayload({
+      name: 'FRUITEX AGRO PRIVATE LIMITED 2025-26',
+      phone: '9745637363',
+      email: 'yasinvp@gmail.com',
+      gstin: '32AAECF9793L1Z1',
+    }, existing);
+    expect(merged.openingBalance).toBe(1500);
+    expect(merged.creditLimit).toBe(50000);
+    expect(merged.pricelistId).toBe('pl-1');
+    expect(merged.phone).toBe('9745637363');
+    expect(merged.email).toBe('yasinvp@gmail.com');
+    expect(merged.gstin).toBe('32AAECF9793L1Z1');
+  });
+});
