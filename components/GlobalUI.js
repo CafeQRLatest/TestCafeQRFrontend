@@ -139,7 +139,7 @@ export default function GlobalUI() {
         /* Modal Styles */
         .modal-overlay {
           position: fixed;
-          inset: 0;
+          top: 0; right: 0; bottom: 0; left: 0;
           background: rgba(15, 23, 42, 0.05);
           backdrop-filter: blur(6px);
           /* Must sit above page-level dialogs (Edit Order / Payment wrappers use 10005-10010) */
@@ -160,6 +160,7 @@ export default function GlobalUI() {
           background: white;
           width: 100%;
           max-width: 360px;
+          max-height: calc(100vh - 48px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
           max-height: calc(100dvh - 48px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
           border-radius: 20px;
           position: relative;
@@ -304,6 +305,7 @@ export default function GlobalUI() {
 
           .modal-box {
             max-width: none;
+            max-height: calc(100vh - env(safe-area-inset-top, 0px));
             max-height: calc(100dvh - env(safe-area-inset-top, 0px));
             border-radius: 22px 22px 0 0;
           }

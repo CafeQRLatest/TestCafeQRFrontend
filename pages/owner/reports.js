@@ -570,7 +570,7 @@ export default function Reports() {
         }
         .rpt-modal-overlay {
           position: fixed;
-          inset: 0;
+          top: 0; right: 0; bottom: 0; left: 0;
           background-color: rgba(15,23,42,0.4);
           backdrop-filter: blur(5px);
           display: flex;

@@ -2,8 +2,11 @@ import styled, { keyframes } from 'styled-components';
 
 export const Overlay = styled.div`
   position: fixed;
-  inset: 0;
-  z-index: 1300;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 10005;
   background: rgba(15, 23, 42, 0.48);
   backdrop-filter: blur(10px);
   display: flex;
@@ -18,7 +21,12 @@ export const Overlay = styled.div`
 `;
 
 export const Panel = styled.div`
+  width: 100%;
+  max-width: 980px;
   width: min(980px, 100%);
+  height: calc(100vh - 40px);
+  max-height: 760px;
+  height: min(760px, calc(100vh - 40px));
   height: min(760px, calc(100dvh - 40px));
   background: #f8fafc;
   border-radius: 24px;
@@ -29,6 +37,8 @@ export const Panel = styled.div`
 
   @media (max-width: 760px) {
     width: 100%;
+    height: 100vh;
+    height: calc(100vh - env(safe-area-inset-top, 0px));
     height: calc(100dvh - env(safe-area-inset-top, 0px));
     border-radius: 24px 24px 0 0;
   }
@@ -469,7 +479,10 @@ export const DiscountBtn = styled.button`
 
 export const ModalBackdrop = styled.div`
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   background: rgba(15, 23, 42, 0.4);
   backdrop-filter: blur(4px);
   z-index: 1300;
@@ -480,6 +493,8 @@ export const ModalBackdrop = styled.div`
 
 export const DiscountModalContent = styled.div`
   background: white;
+  width: 94vw;
+  max-width: 480px;
   width: min(480px, 94vw);
   border-radius: 20px;
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.15);

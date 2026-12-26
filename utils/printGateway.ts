@@ -7,6 +7,21 @@ import { isNativePrintServicePaired, submitNativePrintJob } from './printService
 let lastHubProbeFail = 0;
 let cachedDiscoveredHubPrinter: string | null = null;
 
+const PHASE4_ANDROID_TRANSPORTS = new Set([
+  'USB_SERIAL',
+  'BLUETOOTH_BLE',
+  'SUNMI_INTERNAL',
+  'IMIN_INTERNAL',
+  'EPSON_EPOS',
+  'STAR_PRNT',
+  'PAX_INTERNAL',
+  'CLOVER_INTERNAL',
+  'IPP',
+]);
+
+type UsbTarget = { vendorId: number; productId: number; serialNumber?: string };
+type TransportTarget = { connectionType: string; target: Record<string, any> };
+
 type Options = {
   text: string;
   vendorId?: number;
@@ -22,6 +37,8 @@ type Options = {
   jobKind?: 'bill' | 'kot' | 'invoice';
   winPrinterNames?: string[];
   btAddresses?: string[];
+  usbTargets?: UsbTarget[];
+  transportTargets?: TransportTarget[];
   jobId?: string;
   orderId?: string | number;
   offlineOperationId?: string;
@@ -575,8 +592,47 @@ async function printUniversalNow(opts: Options) {
       const forcedBt = uniq(opts.btAddresses || []);
       const netTargets: Array<{ host: string; port: number }> = [];
       const btTargets: string[] = [...forcedBt];
-      // On Android native, winPrinterNames or printTarget label should never suppress Bluetooth/LAN fallback
-      const hasExplicitTarget = forcedBt.length > 0 || Boolean(opts.ip);
+      const usbTargets: UsbTarget[] = Array.isArray(opts.usbTargets)
+        ? opts.usbTargets
+            .filter((u) => u && Number(u.vendorId) > 0 && Number(u.productId) > 0)
+            .map((u) => ({
+              vendorId: Number(u.vendorId),
+              productId: Number(u.productId),
+              serialNumber: u.serialNumber ? String(u.serialNumber) : undefined,
+            }))
+        : [];
+      const transportTargets: TransportTarget[] = Array.isArray(opts.transportTargets)
+        ? opts.transportTargets
+            .filter((t) => t && t.connectionType)
+            .map((t) => ({
+              connectionType: String(t.connectionType).toUpperCase(),
+              target: t.target && typeof t.target === 'object' ? { ...t.target } : {},
+            }))
+        : [];
+      // On Android native, winPrinterNames or printTarget label should never suppress Bluetooth/LAN/USB fallback
+      const hasExplicitTarget =
+        forcedBt.length > 0 ||
+        Boolean(opts.ip) ||
+        Boolean(opts.usbTargets?.length) ||
+        Boolean(opts.transportTargets?.length);
+
+      const pushProfileTarget = (profile: any) => {
+        if (!profile || profile.enabled === false) return;
+        const conn = String(profile.connectionType || '').toUpperCase();
+        if ((conn === 'BLUETOOTH' || conn === 'BLUETOOTH_COM') && (profile.btAddress || profile.macAddress)) {
+          btTargets.push(profile.btAddress || profile.macAddress);
+        } else if (conn === 'NETWORK' && profile.host) {
+          netTargets.push({ host: profile.host, port: Number(profile.port || 9100) });
+        } else if (conn === 'ANDROID_USB' && Number(profile.usbVendorId) > 0 && Number(profile.usbProductId) > 0) {
+          usbTargets.push({
+            vendorId: Number(profile.usbVendorId),
+            productId: Number(profile.usbProductId),
+            serialNumber: profile.usbSerialNumber ? String(profile.usbSerialNumber) : undefined,
+          });
+        } else if (PHASE4_ANDROID_TRANSPORTS.has(conn)) {
+          transportTargets.push({ connectionType: conn, target: { ...profile } });
+        }
+      };
 
       if (!btTargets.length && !hasExplicitTarget) {
         try {
@@ -590,28 +646,17 @@ async function printUniversalNow(opts: Options) {
           const assignedIds: string[] = Array.isArray(defaults?.[key]) ? defaults[key] : [];
 
           for (const id of assignedIds) {
-            const profile = profileMap.get(id);
-            if (profile && profile.enabled !== false) {
-              if ((profile.connectionType === 'BLUETOOTH' || profile.connectionType === 'BLUETOOTH_COM') && (profile.btAddress || profile.macAddress)) {
-                btTargets.push(profile.btAddress || profile.macAddress);
-              } else if (profile.connectionType === 'NETWORK' && profile.host) {
-                netTargets.push({ host: profile.host, port: Number(profile.port || 9100) });
-              }
-            }
+            pushProfileTarget(profileMap.get(id));
           }
 
-          // Also check all Bluetooth/LAN profiles supporting document type if no specific assigned defaults
-          if (!btTargets.length && !netTargets.length && profiles.length > 0) {
+          // Also check all Android-capable profiles supporting document type if no specific assigned defaults
+          if (!btTargets.length && !netTargets.length && !usbTargets.length && !transportTargets.length && profiles.length > 0) {
             for (const profile of profiles) {
               if (profile.enabled !== false) {
                 const docs = Array.isArray(profile.documents) ? profile.documents : [];
                 const supports = docs.length === 0 || docs.includes(job.toUpperCase());
                 if (supports) {
-                  if ((profile.connectionType === 'BLUETOOTH' || profile.connectionType === 'BLUETOOTH_COM') && (profile.btAddress || profile.macAddress)) {
-                    btTargets.push(profile.btAddress || profile.macAddress);
-                  } else if (profile.connectionType === 'NETWORK' && profile.host) {
-                    netTargets.push({ host: profile.host, port: Number(profile.port || 9100) });
-                  }
+                  pushProfileTarget(profile);
                 }
               }
             }
@@ -622,7 +667,7 @@ async function printUniversalNow(opts: Options) {
       }
 
       // Fallback to legacy localStorage arrays if profiles gave nothing
-      if (!btTargets.length && !netTargets.length && !hasExplicitTarget) {
+      if (!btTargets.length && !netTargets.length && !usbTargets.length && !transportTargets.length && !hasExplicitTarget) {
         const modeKey = job === 'kot' ? 'ANDROID_KOT_MODE' : 'ANDROID_BILL_MODE';
         const isLan = window.localStorage.getItem(modeKey) === 'lan';
         if (isLan) {
@@ -650,27 +695,35 @@ async function printUniversalNow(opts: Options) {
       const nameHintKey = job === 'kot' ? 'BT_PRINTER_NAME_HINT_KOT' : 'BT_PRINTER_NAME_HINT';
       let nameHint: string | undefined = (window.localStorage.getItem(nameHintKey) || '').trim() || 'pos';
 
-      // Execute LAN prints first
-      let netDelivered = 0;
-      let lastNetError: any = null;
-      for (const netTarget of netTargets) {
-        try {
-          await DevicePrinter.printTcpRaw({
-            base64,
-            host: netTarget.host,
-            port: netTarget.port
-          });
-          netDelivered += 1;
-        } catch (netErr) {
-          lastNetError = netErr;
-          console.warn(`[print-gateway] Android TCP print to ${netTarget.host}:${netTarget.port} failed:`, netErr);
+      const finalBtTargets = uniq(btTargets);
+      const finalUsbTargets: UsbTarget[] = [];
+      const seenUsb = new Set<string>();
+      for (const u of usbTargets) {
+        const k = `${u.vendorId}:${u.productId}:${u.serialNumber || ''}`;
+        if (!seenUsb.has(k)) {
+          seenUsb.add(k);
+          finalUsbTargets.push(u);
+        }
+      }
+      const finalTransportTargets: TransportTarget[] = [];
+      const seenTransport = new Set<string>();
+      for (const tr of transportTargets) {
+        const k = `${tr.connectionType}:${tr.target?.id || JSON.stringify(tr.target || {})}`;
+        if (!seenTransport.has(k)) {
+          seenTransport.add(k);
+          finalTransportTargets.push(tr);
         }
       }
 
-      const finalBtTargets = uniq(btTargets);
-
       // Prompt ONLY if zero targets resolved AND allowPrompt is true AND not an explicit target
-      if (!finalBtTargets.length && !netTargets.length && opts.allowPrompt && !hasExplicitTarget) {
+      if (
+        !finalBtTargets.length &&
+        !netTargets.length &&
+        !finalUsbTargets.length &&
+        !finalTransportTargets.length &&
+        opts.allowPrompt &&
+        !hasExplicitTarget
+      ) {
         try {
           const pick = await DevicePrinter.pickPrinter();
           const addr = pick?.address || '';
@@ -686,31 +739,135 @@ async function printUniversalNow(opts: Options) {
         }
       }
 
-      // Bluetooth is a single shared socket: an immediate job must not interleave with queued prints.
-      if (opts.priority === 'immediate' && (finalBtTargets.length > 0 || !hasExplicitTarget)) await printChain;
+      // Shared exclusive transports (BT/USB/transport): an immediate job must not interleave with queued prints.
+      if (
+        opts.priority === 'immediate' &&
+        (finalBtTargets.length > 0 || finalUsbTargets.length > 0 || finalTransportTargets.length > 0 || !hasExplicitTarget)
+      ) {
+        await printChain;
+      }
 
-      // Execute Bluetooth prints
-      if (finalBtTargets.length > 0) {
-        for (const address of finalBtTargets) {
-          await DevicePrinter.printRaw({ base64, address, nameContains: nameHint });
+      let deliveredCount = 0;
+
+      // 1) Execute LAN prints
+      let netDelivered = 0;
+      let lastNetError: any = null;
+      for (const netTarget of netTargets) {
+        try {
+          await DevicePrinter.printTcpRaw({
+            base64,
+            host: netTarget.host,
+            port: netTarget.port
+          });
+          netDelivered += 1;
+          deliveredCount += 1;
+        } catch (netErr) {
+          lastNetError = netErr;
+          console.warn(`[print-gateway] Android TCP print to ${netTarget.host}:${netTarget.port} failed:`, netErr);
         }
+      }
+
+      // 2) Execute Bluetooth prints
+      let lastBtError: any = null;
+      for (const address of finalBtTargets) {
+        try {
+          await DevicePrinter.printRaw({ base64, address, nameContains: nameHint });
+          deliveredCount += 1;
+        } catch (btErr) {
+          lastBtError = btErr;
+          if (opts.rawPayload) {
+            throw btErr;
+          }
+          console.warn(`[print-gateway] Android Bluetooth print to ${address} failed:`, btErr);
+        }
+      }
+
+      // 3) Execute Pinned Android USB prints
+      let lastUsbError: any = null;
+      for (const usb of finalUsbTargets) {
+        try {
+          await DevicePrinter.printUsbPinned({
+            base64,
+            vendorId: usb.vendorId,
+            productId: usb.productId,
+            serialNumber: usb.serialNumber,
+          });
+          deliveredCount += 1;
+        } catch (usbErr: any) {
+          lastUsbError = usbErr;
+          if (opts.rawPayload) {
+            throw new Error(`PRINTER_USB_FAILED ${usbErr?.message || usbErr || ''}`.trim());
+          }
+          console.warn(`[print-gateway] Android USB pinned print (${usb.vendorId}:${usb.productId}) failed:`, usbErr);
+        }
+      }
+
+      // 4) Execute Phase 4 Transports (USB_SERIAL, BLUETOOTH_BLE, SUNMI_INTERNAL, IMIN_INTERNAL, etc.)
+      let lastTransportError: any = null;
+      for (const tr of finalTransportTargets) {
+        try {
+          await DevicePrinter.printViaTransport({
+            connectionType: tr.connectionType,
+            base64,
+            target: tr.target,
+          });
+          deliveredCount += 1;
+        } catch (trErr: any) {
+          lastTransportError = trErr;
+          if (opts.rawPayload) {
+            throw new Error(`PRINTER_TRANSPORT_FAILED ${trErr?.message || trErr || ''}`.trim());
+          }
+          console.warn(`[print-gateway] Android transport print (${tr.connectionType}) failed:`, trErr);
+        }
+      }
+
+      if (deliveredCount > 0) {
         return { via: 'android-pos' as const };
       }
 
-      if (netTargets.length > 0) {
+      if (
+        netTargets.length > 0 &&
+        finalBtTargets.length === 0 &&
+        finalUsbTargets.length === 0 &&
+        finalTransportTargets.length === 0
+      ) {
         // Device commands (cash drawer kick) must not report success when no printer received them:
-        // the caller records the outcome in an audit trail. Receipt/KOT jobs keep their existing behaviour.
-        if (opts.rawPayload && netDelivered === 0) {
+        // the caller records the outcome in an audit trail.
+        if (opts.rawPayload) {
           throw new Error(`PRINTER_TCP_FAILED ${lastNetError?.message || lastNetError || ''}`.trim());
         }
+        // Fall back to USB/Bluetooth when TCP fails completely (e.g. USB-only printer with a saved LAN IP).
+        try {
+          await DevicePrinter.printRaw({ base64, address: undefined, nameContains: nameHint });
+          return { via: 'android-pos' as const };
+        } catch (usbErr: any) {
+          throw new Error(`PRINTER_TCP_FAILED ${lastNetError?.message || lastNetError || ''} | USB_FALLBACK_FAILED ${usbErr?.message || usbErr || ''}`.trim());
+        }
+      }
+
+      if (
+        netTargets.length === 0 &&
+        finalBtTargets.length === 0 &&
+        finalUsbTargets.length === 0 &&
+        finalTransportTargets.length === 0
+      ) {
+        // Fallback single attempt only if no explicit target was requested
+        if (!hasExplicitTarget) {
+          await DevicePrinter.printRaw({ base64, address: undefined, nameContains: nameHint });
+        }
         return { via: 'android-pos' as const };
       }
 
-      // Fallback single attempt only if no explicit target was requested
-      if (!hasExplicitTarget) {
-        await DevicePrinter.printRaw({ base64, address: undefined, nameContains: nameHint });
+      if (lastUsbError) {
+        throw new Error(`PRINTER_USB_FAILED ${lastUsbError?.message || lastUsbError || ''}`.trim());
       }
-      return { via: 'android-pos' as const };
+      if (lastTransportError) {
+        throw new Error(`PRINTER_TRANSPORT_FAILED ${lastTransportError?.message || lastTransportError || ''}`.trim());
+      }
+      if (lastBtError) {
+        throw lastBtError;
+      }
+      throw new Error(`PRINTER_TCP_FAILED ${lastNetError?.message || lastNetError || ''}`.trim());
     }
 
     // 1b) Paired CafeQR Windows Service. It persists the job before returning,
@@ -749,6 +906,127 @@ async function printUniversalNow(opts: Options) {
     }
 
     const n: any = navigator as any;
+
+    // 1b-desktop) Opt-in Desktop Web Bluetooth (BLUETOOTH_BLE)
+    const explicitBleTargets = (Array.isArray(opts.transportTargets) ? opts.transportTargets : []).filter(
+      (t) => t && String(t.connectionType || '').toUpperCase() === 'BLUETOOTH_BLE'
+    );
+    const profileBleTargets: any[] = [];
+    if (!explicitBleTargets.length && !forcedWinPrinterNames.length) {
+      try {
+        const profilesRaw = window.localStorage.getItem('PRINT_PROFILES');
+        const defaultsRaw = window.localStorage.getItem('PRINT_DEFAULTS');
+        const profiles: any[] = profilesRaw ? JSON.parse(profilesRaw) : [];
+        const defaults: any = defaultsRaw ? JSON.parse(defaultsRaw) : {};
+        const profileMap = new Map<string, any>(profiles.map((p) => [p.id, p]));
+        const key = jobKind === 'kot' ? 'kotProfileIds' : jobKind === 'invoice' ? 'invoiceProfileIds' : 'billProfileIds';
+        const assignedIds: string[] = Array.isArray(defaults?.[key]) ? defaults[key] : [];
+        for (const id of assignedIds) {
+          const p = profileMap.get(id);
+          if (p && p.enabled !== false && String(p.connectionType || '').toUpperCase() === 'BLUETOOTH_BLE') {
+            profileBleTargets.push(p);
+          }
+        }
+        if (!profileBleTargets.length && profiles.length > 0) {
+          for (const p of profiles) {
+            if (p && p.enabled !== false && String(p.connectionType || '').toUpperCase() === 'BLUETOOTH_BLE') {
+              const docs = Array.isArray(p.documents) ? p.documents : [];
+              if (docs.length === 0 || docs.includes(jobKind.toUpperCase())) {
+                profileBleTargets.push(p);
+              }
+            }
+          }
+        }
+      } catch {
+        // ignore parse errors
+      }
+    }
+
+    const hasWinTargetForJob = forcedWinPrinterNames.length > 0 || winCfg(jobKind).names.length > 0;
+    const wantsDesktopBle =
+      mode === 'bluetooth-ble' ||
+      explicitBleTargets.length > 0 ||
+      (profileBleTargets.length > 0 && !hasWinTargetForJob && mode !== 'winspool');
+
+    if (wantsDesktopBle && n?.bluetooth) {
+      if (opts.priority === 'immediate') await printChain;
+      const BLE_SERVICES = [
+        '000018f0-0000-1000-8000-00805f9b34fb',
+        'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+        '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+        '0000fff0-0000-1000-8000-00805f9b34fb',
+        '0000ffe0-0000-1000-8000-00805f9b34fb',
+      ];
+      const targetBle = explicitBleTargets[0]?.target || profileBleTargets[0] || {};
+      const customSvc = targetBle.bleServiceUuid ? String(targetBle.bleServiceUuid).trim().toLowerCase() : '';
+      const customChar = targetBle.bleCharUuid ? String(targetBle.bleCharUuid).trim().toLowerCase() : '';
+      const candidateServices = customSvc
+        ? [customSvc, ...BLE_SERVICES.filter((s) => s !== customSvc)]
+        : BLE_SERVICES;
+
+      let bleDevice: any = null;
+      if (typeof n.bluetooth.getDevices === 'function') {
+        try {
+          const existing: any[] = await n.bluetooth.getDevices();
+          if (Array.isArray(existing) && existing.length > 0) {
+            const wantedName = targetBle.btNameHint || targetBle.name;
+            bleDevice =
+              (wantedName && existing.find((d) => d?.name && String(d.name).includes(String(wantedName)))) ||
+              existing[0];
+          }
+        } catch {
+          // ignore getDevices errors
+        }
+      }
+      if (!bleDevice && opts.allowPrompt === true && typeof n.bluetooth.requestDevice === 'function') {
+        bleDevice = await n.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: candidateServices,
+        });
+      }
+      if (!bleDevice || !bleDevice.gatt) {
+        throw new Error('BLUETOOTH_BLE_DEVICE_NOT_AUTHORIZED');
+      }
+
+      const server = await bleDevice.gatt.connect();
+      try {
+        let writeChar: any = null;
+        for (const svcUuid of candidateServices) {
+          try {
+            const service = await server.getPrimaryService(svcUuid);
+            const chars: any[] = await service.getCharacteristics();
+            if (customChar) {
+              writeChar = chars.find((c) => String(c.uuid || '').toLowerCase() === customChar) || null;
+            }
+            if (!writeChar) {
+              writeChar = chars.find((c) => c?.properties?.writeWithoutResponse || c?.properties?.write) || null;
+            }
+            if (writeChar) break;
+          } catch {
+            // try next service UUID
+          }
+        }
+        if (!writeChar) {
+          throw new Error('BLUETOOTH_BLE_CHARACTERISTIC_NOT_FOUND');
+        }
+        const CHUNK = 20;
+        for (let i = 0; i < payload.length; i += CHUNK) {
+          const slice = payload.slice(i, Math.min(i + CHUNK, payload.length));
+          if (writeChar.properties?.writeWithoutResponse && typeof writeChar.writeValueWithoutResponse === 'function') {
+            await writeChar.writeValueWithoutResponse(slice);
+          } else {
+            await writeChar.writeValue(slice);
+          }
+        }
+        return { via: 'bluetooth-ble' as const };
+      } finally {
+        try {
+          if (server?.connected) server.disconnect();
+        } catch {
+          // ignore disconnect errors
+        }
+      }
+    }
 
     // 1c) Legacy Windows helper mode
     const wantsWinspool = mode === 'winspool' || (!mode && hasWinHelperConfig) || forcedWinPrinterNames.length > 0;

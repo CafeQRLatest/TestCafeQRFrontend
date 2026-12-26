@@ -15,7 +15,10 @@ function stripSymbols(str) {
 
 const Overlay = styled.div`
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 1400;
   display: flex;
   align-items: center;
@@ -31,7 +34,10 @@ const Overlay = styled.div`
 `;
 
 const Card = styled.div`
+  width: 100%;
+  max-width: 380px;
   width: min(380px, 100%);
+  max-height: calc(100vh - 40px);
   max-height: calc(100dvh - 40px);
   display: flex;
   flex-direction: column;
@@ -44,6 +50,8 @@ const Card = styled.div`
 
   @media (max-width: 640px) {
     width: 100%;
+    max-height: 85vh;
+    max-height: min(85vh, calc(100vh - env(safe-area-inset-top, 0px)));
     max-height: min(85dvh, calc(100dvh - env(safe-area-inset-top, 0px)));
     border-radius: 22px 22px 0 0;
   }
@@ -250,6 +258,7 @@ const SummaryBox = styled.div`
     color: ${props => props.$themeColor};
     font-size: 15px;
     font-weight: 800;
+    margin-left: 12px;
     white-space: nowrap;
   }
 `;

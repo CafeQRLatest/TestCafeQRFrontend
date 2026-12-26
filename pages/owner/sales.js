@@ -2094,7 +2094,7 @@ function SalesContent() {
   const isBillingView = !isSalesBranchMissing && activeView === 'billing';
   const billingPageStyle = isBillingView
     ? {
-      height: 'calc(100dvh - 60px)',
+      height: 'calc(100vh - 60px)',
       minHeight: 0,
       overflow: 'hidden',
       padding: 0,

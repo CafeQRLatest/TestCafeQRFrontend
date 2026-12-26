@@ -23,6 +23,7 @@ public class MainActivity extends BridgeActivity {
   @Override
   public void onCreate(Bundle savedInstanceState) {
     registerPlugin(DevicePrinterPlugin.class);
+    registerPlugin(DeviceScannerPlugin.class);
     super.onCreate(savedInstanceState);
 
     // Enable remote debugging over USB for inspection on any Android device via chrome://inspect

@@ -29,10 +29,27 @@ import android.os.Looper;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import com.cafeqr.app.printing.BlePrinterTransport;
+import com.cafeqr.app.printing.IppPrintTransport;
+import com.cafeqr.app.printing.LanDiscoveryHelper;
+import com.cafeqr.app.printing.PrinterTransport;
+import com.cafeqr.app.printing.UsbSerialTransport;
+import com.cafeqr.app.printing.VendorSdkRegistry;
+import com.getcapacitor.JSArray;
+import org.json.JSONObject;
 
 @CapacitorPlugin(name = "DevicePrinter")
 public class DevicePrinterPlugin extends Plugin {
@@ -43,7 +60,14 @@ public class DevicePrinterPlugin extends Plugin {
   private static final Object BT_LOCK = new Object();
   private String pendingPermCallbackId = null;
 
-  private int getPendingIntentFlags(boolean mutable) {
+  private final List<PrinterTransport> transports = Arrays.asList(
+      new UsbSerialTransport(),
+      new BlePrinterTransport(),
+      new IppPrintTransport(),
+      new VendorSdkRegistry()
+  );
+
+  private static int getPendingIntentFlagsStatic(boolean mutable) {
     int flags = PendingIntent.FLAG_UPDATE_CURRENT;
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       return flags | (mutable ? PendingIntent.FLAG_MUTABLE : PendingIntent.FLAG_IMMUTABLE);
@@ -51,6 +75,10 @@ public class DevicePrinterPlugin extends Plugin {
       return flags | PendingIntent.FLAG_IMMUTABLE;
     }
     return flags;
+  }
+
+  private int getPendingIntentFlags(boolean mutable) {
+    return getPendingIntentFlagsStatic(mutable);
   }
 
   private boolean hasBluetoothConnectPermission() {
@@ -472,52 +500,142 @@ public class DevicePrinterPlugin extends Plugin {
     });
   }
 
+  public static boolean requestUsbPermissionSync(Context ctx, UsbManager mgr, UsbDevice dev) {
+    if (ctx == null || mgr == null || dev == null) return false;
+    if (mgr.hasPermission(dev)) return true;
+    final String action = ctx.getPackageName() + ".USB_PERMISSION";
+    final CountDownLatch latch = new CountDownLatch(1);
+    final boolean[] granted = new boolean[]{ false };
+    final int targetDeviceId = dev.getDeviceId();
+    BroadcastReceiver receiver = new BroadcastReceiver() {
+      @Override
+      public void onReceive(Context context, Intent intent) {
+        if (!action.equals(intent.getAction())) return;
+        UsbDevice extra = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+        if (extra == null || extra.getDeviceId() == targetDeviceId) {
+          granted[0] = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+              || mgr.hasPermission(dev);
+          latch.countDown();
+        }
+      }
+    };
+    IntentFilter filter = new IntentFilter(action);
+    boolean registered = false;
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ctx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+      } else {
+        ctx.registerReceiver(receiver, filter);
+      }
+      registered = true;
+      Intent permIntent = new Intent(action);
+      permIntent.setPackage(ctx.getPackageName());
+      PendingIntent pi = PendingIntent.getBroadcast(
+          ctx, targetDeviceId, permIntent, getPendingIntentFlagsStatic(true));
+      mgr.requestPermission(dev, pi);
+      latch.await(15, TimeUnit.SECONDS);
+    } catch (Exception ignored) {
+    } finally {
+      if (registered) {
+        try { ctx.unregisterReceiver(receiver); } catch (Exception ignored) {}
+      }
+    }
+    return granted[0] || mgr.hasPermission(dev);
+  }
+
+  private boolean requestUsbPermissionAndWait(Context ctx, UsbManager mgr, UsbDevice dev) {
+    return requestUsbPermissionSync(ctx, mgr, dev);
+  }
+
+  private UsbInterface findUsbOutInterface(UsbDevice dev, int requiredClass, boolean bulkOnly) {
+    for (int i = 0; i < dev.getInterfaceCount(); i++) {
+      UsbInterface cand = dev.getInterface(i);
+      if (requiredClass >= 0 && cand.getInterfaceClass() != requiredClass) continue;
+      for (int a = 0; a < cand.getEndpointCount(); a++) {
+        UsbEndpoint ep = cand.getEndpoint(a);
+        if (ep.getDirection() == UsbConstants.USB_DIR_OUT
+            && (!bulkOnly || ep.getType() == UsbConstants.USB_ENDPOINT_XFER_BULK)) {
+          return cand;
+        }
+      }
+    }
+    return null;
+  }
+
   private boolean tryUsb(Context ctx, byte[] data) throws Exception {
     UsbManager mgr = (UsbManager) ctx.getSystemService(Context.USB_SERVICE);
-    if (mgr == null) return false;
-    for (UsbDevice dev : mgr.getDeviceList().values()) {
-      if (!mgr.hasPermission(dev)) {
-        PendingIntent pi = PendingIntent.getBroadcast(ctx, 0, new Intent("USB_PERMISSION"), getPendingIntentFlags(false));
-        mgr.requestPermission(dev, pi);
-        continue;
+    if (mgr == null || data == null) return false;
+    java.util.Collection<UsbDevice> devices = mgr.getDeviceList().values();
+    if (devices.isEmpty()) return false;
+
+    // Pass 1: standard USB Printer Class (7) with bulk OUT endpoint (fallback any OUT).
+    // Pass 2: vendor-specific (0xFF) bulk OUT only (skips HID scanners/keyboards, hubs, storage).
+    UsbDevice chosenDev = null;
+    UsbInterface chosenIface = null;
+    for (UsbDevice dev : devices) {
+      UsbInterface iface = findUsbOutInterface(dev, UsbConstants.USB_CLASS_PRINTER, true);
+      if (iface == null) iface = findUsbOutInterface(dev, UsbConstants.USB_CLASS_PRINTER, false);
+      if (iface != null) {
+        chosenDev = dev;
+        chosenIface = iface;
+        break;
       }
-      UsbInterface iface = null;
-      for (int i = 0; i < dev.getInterfaceCount(); i++) {
-        UsbInterface cand = dev.getInterface(i);
-        for (int a = 0; a < cand.getEndpointCount(); a++) {
-          if (cand.getEndpoint(a).getDirection() == UsbConstants.USB_DIR_OUT) {
-            iface = cand;
-            break;
-          }
+    }
+    if (chosenDev == null) {
+      for (UsbDevice dev : devices) {
+        UsbInterface iface = findUsbOutInterface(dev, UsbConstants.USB_CLASS_VENDOR_SPEC, true);
+        if (iface != null) {
+          chosenDev = dev;
+          chosenIface = iface;
+          break;
         }
-        if (iface != null) break;
       }
-      if (iface == null) continue;
-      UsbDeviceConnection conn = mgr.openDevice(dev);
-      if (conn == null) continue;
-      if (!conn.claimInterface(iface, true)) {
-        conn.close();
-        continue;
-      }
+    }
+    if (chosenDev == null || chosenIface == null) return false;
+
+    if (!requestUsbPermissionAndWait(ctx, mgr, chosenDev)) return false;
+
+    UsbDeviceConnection conn = mgr.openDevice(chosenDev);
+    if (conn == null) return false;
+    if (!conn.claimInterface(chosenIface, true)) {
+      conn.close();
+      return false;
+    }
+    try {
       UsbEndpoint out = null;
-      for (int a = 0; a < iface.getEndpointCount(); a++) {
-        UsbEndpoint ep = iface.getEndpoint(a);
-        if (ep.getDirection() == UsbConstants.USB_DIR_OUT) {
+      for (int a = 0; a < chosenIface.getEndpointCount(); a++) {
+        UsbEndpoint ep = chosenIface.getEndpoint(a);
+        if (ep.getDirection() == UsbConstants.USB_DIR_OUT
+            && ep.getType() == UsbConstants.USB_ENDPOINT_XFER_BULK) {
           out = ep;
           break;
         }
       }
       if (out == null) {
-        conn.releaseInterface(iface);
-        conn.close();
-        continue;
+        for (int a = 0; a < chosenIface.getEndpointCount(); a++) {
+          UsbEndpoint ep = chosenIface.getEndpoint(a);
+          if (ep.getDirection() == UsbConstants.USB_DIR_OUT) {
+            out = ep;
+            break;
+          }
+        }
       }
-      int sent = conn.bulkTransfer(out, data, data.length, 5000);
-      conn.releaseInterface(iface);
-      conn.close();
-      if (sent > 0) return true;
+      if (out == null) return false;
+
+      // Chunked bulk transfer stays under the 16 KB Android kernel USB buffer limit.
+      final int CHUNK = 4096;
+      int offset = 0;
+      while (offset < data.length) {
+        int len = Math.min(CHUNK, data.length - offset);
+        int sent = conn.bulkTransfer(out, data, offset, len, 5000);
+        if (sent <= 0) return false;
+        offset += sent;
+      }
+      return true;
+    } finally {
+      try { conn.releaseInterface(chosenIface); } catch (Exception ignored) {}
+      try { conn.close(); } catch (Exception ignored) {}
     }
-    return false;
   }
 
   // Helper to prefer printer-like bonded devices
@@ -736,5 +854,559 @@ public class DevicePrinterPlugin extends Plugin {
         }
       }
     }
+  }
+
+  private static String safeUsbSerial(UsbManager mgr, UsbDevice dev) {
+    if (dev == null) return null;
+    try {
+      if (mgr == null || mgr.hasPermission(dev)) {
+        String s = dev.getSerialNumber();
+        return (s != null && !s.trim().isEmpty()) ? s.trim() : null;
+      }
+    } catch (Exception ignored) {}
+    return null;
+  }
+
+  private static String safeUsbManufacturer(UsbDevice dev) {
+    try {
+      String m = dev != null ? dev.getManufacturerName() : null;
+      return (m != null && !m.trim().isEmpty()) ? m.trim() : null;
+    } catch (Exception ignored) {
+      return null;
+    }
+  }
+
+  private static String safeUsbProduct(UsbDevice dev) {
+    try {
+      String p = dev != null ? dev.getProductName() : null;
+      return (p != null && !p.trim().isEmpty()) ? p.trim() : null;
+    } catch (Exception ignored) {
+      return null;
+    }
+  }
+
+  private static boolean isKnownSerialBridgeVid(int vid) {
+    return vid == 0x1A86 || vid == 0x10C4 || vid == 0x0403 || vid == 0x067B;
+  }
+
+  private int classifyUsbPrinterInterface(UsbDevice dev, boolean includeSerial) {
+    if (dev == null) return -1;
+    if (findUsbOutInterface(dev, UsbConstants.USB_CLASS_PRINTER, true) != null
+        || findUsbOutInterface(dev, UsbConstants.USB_CLASS_PRINTER, false) != null) {
+      return UsbConstants.USB_CLASS_PRINTER;
+    }
+    if (findUsbOutInterface(dev, UsbConstants.USB_CLASS_VENDOR_SPEC, true) != null) {
+      return UsbConstants.USB_CLASS_VENDOR_SPEC;
+    }
+    if (includeSerial) {
+      for (int i = 0; i < dev.getInterfaceCount(); i++) {
+        UsbInterface intf = dev.getInterface(i);
+        int cls = intf.getInterfaceClass();
+        if (cls == UsbConstants.USB_CLASS_COMM || cls == UsbConstants.USB_CLASS_CDC_DATA) {
+          return cls;
+        }
+      }
+      if (isKnownSerialBridgeVid(dev.getVendorId()) && findUsbOutInterface(dev, -1, true) != null) {
+        return dev.getInterfaceCount() > 0 ? dev.getInterface(0).getInterfaceClass() : UsbConstants.USB_CLASS_VENDOR_SPEC;
+      }
+    }
+    return -1;
+  }
+
+  private UsbDevice findUsbDeviceByTarget(UsbManager mgr, int vendorId, int productId, String serialNumber) {
+    if (mgr == null) return null;
+    java.util.Collection<UsbDevice> devices = mgr.getDeviceList().values();
+    if (serialNumber != null && !serialNumber.trim().isEmpty()) {
+      String wantSerial = serialNumber.trim();
+      for (UsbDevice dev : devices) {
+        if (vendorId > 0 && dev.getVendorId() != vendorId) continue;
+        if (productId > 0 && dev.getProductId() != productId) continue;
+        String actual = safeUsbSerial(mgr, dev);
+        if (actual != null && wantSerial.equals(actual)) {
+          return dev;
+        }
+      }
+    }
+    for (UsbDevice dev : devices) {
+      if (dev.getVendorId() == vendorId && dev.getProductId() == productId) {
+        return dev;
+      }
+    }
+    return null;
+  }
+
+  @PluginMethod()
+  public void listUsbPrinters(PluginCall call) {
+    boolean includeSerial = Boolean.TRUE.equals(call.getBoolean("includeSerial", false));
+    UsbManager mgr = (UsbManager) getContext().getSystemService(Context.USB_SERVICE);
+    JSArray devicesArr = new JSArray();
+    if (mgr != null) {
+      for (UsbDevice dev : mgr.getDeviceList().values()) {
+        int ifaceClass = classifyUsbPrinterInterface(dev, includeSerial);
+        if (ifaceClass < 0) continue;
+
+        JSObject entry = new JSObject();
+        entry.put("vendorId", dev.getVendorId());
+        entry.put("productId", dev.getProductId());
+        String serial = safeUsbSerial(mgr, dev);
+        entry.put("serialNumber", serial != null ? serial : JSONObject.NULL);
+        String mfg = safeUsbManufacturer(dev);
+        entry.put("manufacturerName", mfg != null ? mfg : JSONObject.NULL);
+        String prod = safeUsbProduct(dev);
+        entry.put("productName", prod != null ? prod : JSONObject.NULL);
+        entry.put("deviceName", dev.getDeviceName());
+        entry.put("interfaceClass", ifaceClass);
+        entry.put("hasPermission", mgr.hasPermission(dev));
+        devicesArr.put(entry);
+      }
+    }
+    JSObject out = new JSObject();
+    out.put("devices", devicesArr);
+    call.resolve(out);
+  }
+
+  @PluginMethod()
+  public void requestUsbPermission(PluginCall call) {
+    Integer vendorId = call.getInt("vendorId");
+    Integer productId = call.getInt("productId");
+    String serialNumber = call.getString("serialNumber");
+    if (vendorId == null || vendorId <= 0 || productId == null || productId <= 0) {
+      call.reject("vendorId and productId are required");
+      return;
+    }
+
+    UsbManager mgr = (UsbManager) getContext().getSystemService(Context.USB_SERVICE);
+    if (mgr == null) {
+      call.reject("USB service unavailable");
+      return;
+    }
+
+    UsbDevice dev = findUsbDeviceByTarget(mgr, vendorId, productId, serialNumber);
+    if (dev == null) {
+      call.reject("Matching USB printer not attached");
+      return;
+    }
+
+    getBridge().execute(() -> {
+      boolean granted = requestUsbPermissionSync(getContext(), mgr, dev);
+      JSObject out = new JSObject();
+      out.put("granted", granted);
+      out.put("vendorId", dev.getVendorId());
+      out.put("productId", dev.getProductId());
+      String serial = safeUsbSerial(mgr, dev);
+      out.put("serialNumber", serial != null ? serial : JSONObject.NULL);
+      call.resolve(out);
+    });
+  }
+
+  @PluginMethod()
+  public void printUsbPinned(PluginCall call) {
+    final String base64 = call.getString("base64");
+    final Integer vendorId = call.getInt("vendorId");
+    final Integer productId = call.getInt("productId");
+    final String serialNumber = call.getString("serialNumber");
+
+    if (base64 == null || base64.isEmpty()) {
+      call.reject("base64 required");
+      return;
+    }
+    if (vendorId == null || vendorId <= 0 || productId == null || productId <= 0) {
+      call.reject("vendorId and productId are required");
+      return;
+    }
+
+    getBridge().execute(() -> {
+      try {
+        byte[] data = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
+        UsbManager mgr = (UsbManager) getContext().getSystemService(Context.USB_SERVICE);
+        if (mgr == null) {
+          call.reject("USB service unavailable");
+          return;
+        }
+
+        UsbDevice dev = findUsbDeviceByTarget(mgr, vendorId, productId, serialNumber);
+        if (dev == null) {
+          call.reject("Pinned USB printer not attached (VID=" + vendorId + ", PID=" + productId + ")");
+          return;
+        }
+
+        UsbInterface iface = findUsbOutInterface(dev, UsbConstants.USB_CLASS_PRINTER, true);
+        if (iface == null) iface = findUsbOutInterface(dev, UsbConstants.USB_CLASS_PRINTER, false);
+        if (iface == null) iface = findUsbOutInterface(dev, UsbConstants.USB_CLASS_VENDOR_SPEC, true);
+        if (iface == null) {
+          call.reject("No compatible USB printer OUT interface found");
+          return;
+        }
+
+        if (!requestUsbPermissionSync(getContext(), mgr, dev)) {
+          call.reject("USB permission denied");
+          return;
+        }
+
+        UsbDeviceConnection conn = mgr.openDevice(dev);
+        if (conn == null) {
+          call.reject("Failed to open USB printer");
+          return;
+        }
+        if (!conn.claimInterface(iface, true)) {
+          conn.close();
+          call.reject("Failed to claim USB printer interface");
+          return;
+        }
+
+        try {
+          UsbEndpoint out = null;
+          for (int a = 0; a < iface.getEndpointCount(); a++) {
+            UsbEndpoint ep = iface.getEndpoint(a);
+            if (ep.getDirection() == UsbConstants.USB_DIR_OUT
+                && ep.getType() == UsbConstants.USB_ENDPOINT_XFER_BULK) {
+              out = ep;
+              break;
+            }
+          }
+          if (out == null) {
+            for (int a = 0; a < iface.getEndpointCount(); a++) {
+              UsbEndpoint ep = iface.getEndpoint(a);
+              if (ep.getDirection() == UsbConstants.USB_DIR_OUT) {
+                out = ep;
+                break;
+              }
+            }
+          }
+          if (out == null) {
+            call.reject("No USB OUT endpoint found");
+            return;
+          }
+
+          final int CHUNK = 4096;
+          int offset = 0;
+          while (offset < data.length) {
+            int len = Math.min(CHUNK, data.length - offset);
+            int sent = conn.bulkTransfer(out, data, offset, len, 5000);
+            if (sent <= 0) {
+              call.reject("USB bulkTransfer failed at offset " + offset);
+              return;
+            }
+            offset += sent;
+          }
+
+          JSObject res = new JSObject();
+          res.put("via", "usb-pinned");
+          res.put("vendorId", dev.getVendorId());
+          res.put("productId", dev.getProductId());
+          String serial = safeUsbSerial(mgr, dev);
+          res.put("serialNumber", serial != null ? serial : JSONObject.NULL);
+          call.resolve(res);
+        } finally {
+          try { conn.releaseInterface(iface); } catch (Exception ignored) {}
+          try { conn.close(); } catch (Exception ignored) {}
+        }
+      } catch (Exception e) {
+        call.reject(e.getMessage() != null ? e.getMessage() : "USB_PINNED_PRINT_FAILED", e);
+      }
+    });
+  }
+
+  private static JSObject buildEscPosStatusResult(int b1, int b2, int b4) {
+    int safeB2 = b2 >= 0 ? b2 : 0;
+    int safeB4 = b4 >= 0 ? b4 : 0;
+    JSObject out = new JSObject();
+    out.put("online", (b1 & 0x08) == 0);
+    out.put("coverOpen", (safeB2 & 0x04) != 0);
+    out.put("error", (safeB2 & 0x60) != 0);
+    out.put("paperLow", (safeB4 & 0x0C) != 0);
+    out.put("paperOut", (safeB4 & 0x60) != 0);
+    JSArray raw = new JSArray();
+    raw.put(b1 & 0xFF);
+    raw.put(safeB2 & 0xFF);
+    raw.put(safeB4 & 0xFF);
+    out.put("raw", raw);
+    return out;
+  }
+
+  private static int readStreamByteWithDeadline(InputStream in, long deadlineMs) throws Exception {
+    while (System.currentTimeMillis() < deadlineMs) {
+      int avail = in.available();
+      if (avail > 0) {
+        return in.read();
+      }
+      try {
+        Thread.sleep(15L);
+      } catch (InterruptedException e) {
+        break;
+      }
+    }
+    return -1;
+  }
+
+  private int[] queryStreamStatus(OutputStream os, InputStream in, long overallDeadlineMs) throws Exception {
+    byte[][] cmds = new byte[][]{
+        new byte[]{ 0x10, 0x04, 0x01 },
+        new byte[]{ 0x10, 0x04, 0x02 },
+        new byte[]{ 0x10, 0x04, 0x04 }
+    };
+    int[] vals = new int[]{ -1, -1, -1 };
+    for (int i = 0; i < cmds.length; i++) {
+      long rem = overallDeadlineMs - System.currentTimeMillis();
+      if (rem <= 0) break;
+      os.write(cmds[i]);
+      os.flush();
+      long perStepDeadline = Math.min(overallDeadlineMs, System.currentTimeMillis() + 450L);
+      vals[i] = readStreamByteWithDeadline(in, perStepDeadline);
+    }
+    return vals;
+  }
+
+  @PluginMethod()
+  public void queryPrinterStatus(PluginCall call) {
+    final String connType = call.getString("connectionType", "");
+    final Integer vendorId = call.getInt("vendorId");
+    final Integer productId = call.getInt("productId");
+    final String serialNumber = call.getString("serialNumber");
+    final String host = call.getString("host");
+    final int port = call.getInt("port", 9100);
+    final String address = call.getString("address");
+
+    getBridge().execute(() -> {
+      long overallDeadline = System.currentTimeMillis() + 1200L;
+      try {
+        boolean wantsNet = "NETWORK".equalsIgnoreCase(connType)
+            || (host != null && !host.trim().isEmpty());
+        boolean wantsBt = "BLUETOOTH".equalsIgnoreCase(connType)
+            || (address != null && !address.trim().isEmpty());
+
+        if (wantsNet) {
+          if (host == null || host.trim().isEmpty()) {
+            call.reject("host required for NETWORK status query");
+            return;
+          }
+          try (Socket sock = new Socket()) {
+            sock.connect(new InetSocketAddress(host.trim(), port), 1200);
+            sock.setSoTimeout(1200);
+            int[] vals = queryStreamStatus(sock.getOutputStream(), sock.getInputStream(),
+                System.currentTimeMillis() + 1200L);
+            if (vals[0] < 0) {
+              call.reject("Printer did not respond to status query");
+              return;
+            }
+            call.resolve(buildEscPosStatusResult(vals[0], vals[1], vals[2]));
+            return;
+          }
+        }
+
+        if (wantsBt) {
+          if (address == null || address.trim().isEmpty()) {
+            call.reject("address required for BLUETOOTH status query");
+            return;
+          }
+          if (!hasBluetoothConnectPermission()) {
+            call.reject("BLUETOOTH_CONNECT permission not granted");
+            return;
+          }
+          BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+          if (adapter == null || !adapter.isEnabled()) {
+            call.reject("Bluetooth adapter disabled or unavailable");
+            return;
+          }
+          String normalizedAddr = address.trim().toUpperCase(Locale.ROOT);
+          BluetoothDevice dev = adapter.getRemoteDevice(normalizedAddr);
+          if (safeBondState(dev) != BluetoothDevice.BOND_BONDED) {
+            call.reject("Bluetooth printer is not paired: " + normalizedAddr);
+            return;
+          }
+
+          synchronized (BT_LOCK) {
+            BluetoothSocket sock = socketCache.get(normalizedAddr);
+            if (sock == null || !sock.isConnected()) {
+              if (sock != null) {
+                try { sock.close(); } catch (Exception ignored) {}
+                socketCache.remove(normalizedAddr);
+              }
+              try { adapter.cancelDiscovery(); } catch (Exception ignored) {}
+              try {
+                sock = dev.createInsecureRfcommSocketToServiceRecord(SPP_UUID);
+              } catch (Exception e) {
+                sock = dev.createRfcommSocketToServiceRecord(SPP_UUID);
+              }
+              sock.connect();
+              socketCache.put(normalizedAddr, sock);
+            }
+
+            try {
+              int[] vals = queryStreamStatus(sock.getOutputStream(), sock.getInputStream(), overallDeadline);
+              if (vals[0] < 0) {
+                call.reject("Bluetooth printer did not respond to status query");
+                return;
+              }
+              call.resolve(buildEscPosStatusResult(vals[0], vals[1], vals[2]));
+              return;
+            } catch (Exception btEx) {
+              BluetoothSocket dead = socketCache.remove(normalizedAddr);
+              if (dead != null) {
+                try { dead.close(); } catch (Exception ignored) {}
+              }
+              throw btEx;
+            }
+          }
+        }
+
+        // USB status query
+        UsbManager mgr = (UsbManager) getContext().getSystemService(Context.USB_SERVICE);
+        if (mgr == null) {
+          call.reject("USB service unavailable");
+          return;
+        }
+
+        UsbDevice dev = null;
+        if (vendorId != null && vendorId > 0 && productId != null && productId > 0) {
+          dev = findUsbDeviceByTarget(mgr, vendorId, productId, serialNumber);
+        } else {
+          for (UsbDevice candidate : mgr.getDeviceList().values()) {
+            if (classifyUsbPrinterInterface(candidate, false) >= 0) {
+              dev = candidate;
+              break;
+            }
+          }
+        }
+        if (dev == null) {
+          call.reject("No USB printer attached for status query");
+          return;
+        }
+
+        UsbInterface iface = findUsbOutInterface(dev, UsbConstants.USB_CLASS_PRINTER, true);
+        if (iface == null) iface = findUsbOutInterface(dev, UsbConstants.USB_CLASS_PRINTER, false);
+        if (iface == null) iface = findUsbOutInterface(dev, UsbConstants.USB_CLASS_VENDOR_SPEC, true);
+        if (iface == null) {
+          call.reject("No compatible USB printer interface found");
+          return;
+        }
+
+        if (!requestUsbPermissionSync(getContext(), mgr, dev)) {
+          call.reject("USB permission denied");
+          return;
+        }
+
+        UsbDeviceConnection conn = mgr.openDevice(dev);
+        if (conn == null) {
+          call.reject("Failed to open USB printer");
+          return;
+        }
+        if (!conn.claimInterface(iface, true)) {
+          conn.close();
+          call.reject("Failed to claim USB printer interface");
+          return;
+        }
+
+        try {
+          UsbEndpoint outEp = null;
+          UsbEndpoint inEp = null;
+          for (int a = 0; a < iface.getEndpointCount(); a++) {
+            UsbEndpoint ep = iface.getEndpoint(a);
+            if (ep.getDirection() == UsbConstants.USB_DIR_OUT && outEp == null) {
+              outEp = ep;
+            } else if (ep.getDirection() == UsbConstants.USB_DIR_IN && inEp == null) {
+              inEp = ep;
+            }
+          }
+          if (outEp == null || inEp == null) {
+            call.reject("USB printer does not expose bidirectional IN/OUT endpoints for status query");
+            return;
+          }
+
+          byte[][] cmds = new byte[][]{
+              new byte[]{ 0x10, 0x04, 0x01 },
+              new byte[]{ 0x10, 0x04, 0x02 },
+              new byte[]{ 0x10, 0x04, 0x04 }
+          };
+          int[] vals = new int[]{ -1, -1, -1 };
+          byte[] buf = new byte[64];
+          for (int i = 0; i < cmds.length; i++) {
+            long rem = overallDeadline - System.currentTimeMillis();
+            if (rem <= 0) break;
+            int sent = conn.bulkTransfer(outEp, cmds[i], cmds[i].length, (int) Math.max(200, rem));
+            if (sent <= 0) break;
+            int readTimeout = (int) Math.min(450L, Math.max(100L, overallDeadline - System.currentTimeMillis()));
+            int r = conn.bulkTransfer(inEp, buf, buf.length, readTimeout);
+            if (r > 0) {
+              vals[i] = buf[0] & 0xFF;
+            }
+          }
+          if (vals[0] < 0) {
+            call.reject("USB printer did not respond to status query");
+            return;
+          }
+          call.resolve(buildEscPosStatusResult(vals[0], vals[1], vals[2]));
+        } finally {
+          try { conn.releaseInterface(iface); } catch (Exception ignored) {}
+          try { conn.close(); } catch (Exception ignored) {}
+        }
+      } catch (Exception e) {
+        call.reject(e.getMessage() != null ? e.getMessage() : "STATUS_QUERY_FAILED", e);
+      }
+    });
+  }
+
+  @PluginMethod()
+  public void printViaTransport(PluginCall call) {
+    final String connectionType = call.getString("connectionType");
+    final String base64 = call.getString("base64");
+    final JSObject targetInput = call.getObject("target", new JSObject());
+
+    if (connectionType == null || connectionType.trim().isEmpty()) {
+      call.reject("connectionType required");
+      return;
+    }
+    if (base64 == null || base64.isEmpty()) {
+      call.reject("base64 required");
+      return;
+    }
+
+    final String normalizedType = connectionType.trim();
+    PrinterTransport matched = null;
+    for (PrinterTransport t : transports) {
+      if (t.supports(normalizedType)) {
+        matched = t;
+        break;
+      }
+    }
+    if (matched == null) {
+      call.reject("UNSUPPORTED_TRANSPORT: " + normalizedType);
+      return;
+    }
+
+    final PrinterTransport transport = matched;
+    getBridge().execute(() -> {
+      try {
+        byte[] data = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
+        JSObject target = targetInput != null ? targetInput : new JSObject();
+        if (!target.has("connectionType")) {
+          target.put("connectionType", normalizedType);
+        }
+        transport.print(getContext(), data, target);
+        JSObject out = new JSObject();
+        out.put("via", "transport");
+        out.put("connectionType", normalizedType);
+        call.resolve(out);
+      } catch (Exception e) {
+        call.reject(e.getMessage() != null ? e.getMessage() : "TRANSPORT_PRINT_FAILED", e);
+      }
+    });
+  }
+
+  @PluginMethod()
+  public void discoverNetworkPrinters(PluginCall call) {
+    final int timeoutMs = call.getInt("timeoutMs", 2500);
+    final boolean includeSubnetScan = Boolean.TRUE.equals(call.getBoolean("includeSubnetScan", true));
+
+    getBridge().execute(() -> {
+      try {
+        JSArray printers = LanDiscoveryHelper.discover(getContext(), timeoutMs, includeSubnetScan);
+        JSObject out = new JSObject();
+        out.put("printers", printers);
+        call.resolve(out);
+      } catch (Exception e) {
+        call.reject(e.getMessage() != null ? e.getMessage() : "LAN_DISCOVERY_FAILED", e);
+      }
+    });
   }
 }

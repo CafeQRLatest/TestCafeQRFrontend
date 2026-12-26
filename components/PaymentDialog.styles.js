@@ -43,8 +43,11 @@ export const THEMES = {
 
 export const Overlay = styled.div`
   position: fixed;
-  inset: 0;
-  z-index: 10001;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 10005;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -59,7 +62,10 @@ export const Overlay = styled.div`
 `;
 
 export const Card = styled.div`
+  width: 640px;
+  max-width: calc(100vw - 32px);
   width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 36px);
   max-height: calc(100dvh - 36px);
   overflow-y: auto;
   background: white;
@@ -72,7 +78,10 @@ export const Card = styled.div`
   gap: 14px;
 
   @media (max-width: 640px) {
+    width: 520px;
+    max-width: calc(100vw - 24px);
     width: min(520px, calc(100vw - 24px));
+    max-height: calc(100vh - 28px);
     max-height: calc(100dvh - 28px);
     border-radius: 16px;
     padding: 13px 15px;
@@ -618,7 +627,10 @@ export const fadeIn = keyframes`
 
 export const ModalBackdrop = styled.div`
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   background: rgba(15, 23, 42, 0.4);
   backdrop-filter: blur(4px);
   z-index: 100005;
@@ -629,6 +641,8 @@ export const ModalBackdrop = styled.div`
 
 export const DiscountModalContent = styled.div`
   background: white;
+  width: 94vw;
+  max-width: 480px;
   width: min(480px, 94vw);
   border-radius: 20px;
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.15);

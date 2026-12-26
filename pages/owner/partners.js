@@ -112,7 +112,7 @@ function PartnersContent() {
       const payload = {
         ...selectedCustomer,
         gstNumber: selectedCustomer.gstNumber || selectedCustomer.gstin || '',
-        phone: selectedCustomer.phone ? String(selectedCustomer.phone).trim().replaceAll(/[\s()\-]/g, '') : null,
+        phone: selectedCustomer.phone ? String(selectedCustomer.phone).trim().replace(/[\s()\-]/g, '') : null,
         isactive: selectedCustomer.isactive || selectedCustomer.isActive || 'Y'
       };
       const resp = await (isNew ? api.post(url, payload) : api.put(url, payload));
@@ -425,6 +425,7 @@ function PartnersContent() {
         </div>
         <style jsx>{`
           .module-disabled {
+            min-height: calc(100vh - 150px);
             min-height: calc(100dvh - 150px);
             display: flex;
             align-items: center;

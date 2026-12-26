@@ -1058,7 +1058,7 @@ Amount: ${currencySymbol}${amount.toFixed(currencyDecimals)}`}</pre>
           </button>
         </div>
         <style jsx>{`
-          .pwa-print-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 20px; }
+          .pwa-print-backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,0.5); z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 20px; }
           .pwa-print-card { background: white; border-radius: 16px; width: 100%; max-width: 400px; padding: 24px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); }
           .pwa-print-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
           .pwa-print-head h3 { margin: 0; font-size: 18px; font-weight: 800; }
@@ -1101,7 +1101,7 @@ Amount: ${currencySymbol}${amount.toFixed(currencyDecimals)}`}</pre>
           {status && <div style={{ marginTop: 12 }}>{status}</div>}
         </div>
         <style jsx>{`
-          .kot-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; z-index: 9999; }
+          .kot-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; z-index: 9999; }
           .kot-modal { background: white; padding: 24px; border-radius: 16px; width: 90%; max-width: 400px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); }
           .kot-header { margin-bottom: 16px; }
           .kot-header h2 { margin: 0; font-size: 20px; font-weight: 800; }
@@ -1150,7 +1150,7 @@ Amount: ${currencySymbol}${amount.toFixed(currencyDecimals)}`}</pre>
         )}
       </div>
       <style jsx>{`
-        .kot-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; z-index: 9999; }
+        .kot-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; z-index: 9999; }
         .kot-modal { background: white; padding: 24px; border-radius: 16px; width: 90%; max-width: 400px; }
         .kot-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
         .kot-header h2 { margin: 0; font-size: 18px; font-weight: 800; }

@@ -368,7 +368,7 @@ export default function AttendanceKiosk() {
           transform: scaleX(-1); /* Mirror effect */
         }
         .scan-overlay {
-          position: absolute; inset: 0;
+          position: absolute; top: 0; right: 0; bottom: 0; left: 0;
           background: linear-gradient(to bottom, transparent 40%, rgba(249, 115, 22, 0.2) 50%, transparent 60%);
           background-size: 100% 200%;
           animation: scan 2s linear infinite;

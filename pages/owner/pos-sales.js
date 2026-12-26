@@ -422,7 +422,7 @@ export default function PosSalesPage() {
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          height: 'calc(100dvh - 120px)',
+          height: 'calc(100vh - 120px)',
           background: '#f8fafc',
           padding: '24px',
           textAlign: 'center',
@@ -460,7 +460,7 @@ export default function PosSalesPage() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          height: 'calc(100dvh - 60px)',
+          height: 'calc(100vh - 60px)',
           background: '#f8fafc',
           color: '#64748b',
           fontSize: '1rem',
@@ -507,7 +507,7 @@ export default function PosSalesPage() {
       {activeView === 'billing' && (
         <div style={{
           width: '100%',
-          height: isDemo ? 'calc(100dvh - 96px)' : 'calc(100dvh - 60px)',
+          height: isDemo ? 'calc(100vh - 96px)' : 'calc(100vh - 60px)',
           minHeight: 0,
           overflow: 'hidden',
           display: 'flex',

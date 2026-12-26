@@ -1688,18 +1688,16 @@ export default function SalesHistoryPage() {
 
         {/* Payment Settlement Dialog */}
         {paymentOrder && (
-          <div style={{ position: 'relative', zIndex: 10005 }}>
-            <PaymentDialog
-              order={paymentOrder}
-              loading={actionBusy === paymentOrder.id}
-              config={config}
-              creditCustomers={creditCustomers}
-              onClose={() => setPaymentOrder(null)}
-              onConfirm={handleConfirmPayment}
-              onCreditCustomerCreated={(newCust) => setCreditCustomers(prev => [...prev, newCust])}
-              themeColor="orange"
-            />
-          </div>
+          <PaymentDialog
+            order={paymentOrder}
+            loading={actionBusy === paymentOrder.id}
+            config={config}
+            creditCustomers={creditCustomers}
+            onClose={() => setPaymentOrder(null)}
+            onConfirm={handleConfirmPayment}
+            onCreditCustomerCreated={(newCust) => setCreditCustomers(prev => [...prev, newCust])}
+            themeColor="orange"
+          />
         )}
 
         {/* Kot / Bill Thermal Print */}

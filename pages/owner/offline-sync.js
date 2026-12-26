@@ -655,7 +655,7 @@ export default function OfflineSyncPage() {
       {showConfigModal && (
         <div style={{
           position: 'fixed',
-          inset: 0,
+          top: 0, right: 0, bottom: 0, left: 0,
           background: 'rgba(15, 23, 42, 0.4)',
           backdropFilter: 'blur(4px)',
           display: 'flex',
@@ -790,7 +790,7 @@ export default function OfflineSyncPage() {
       {modal && (
         <div style={{
           position: 'fixed',
-          inset: 0,
+          top: 0, right: 0, bottom: 0, left: 0,
           background: 'rgba(15, 23, 42, 0.4)',
           backdropFilter: 'blur(4px)',
           display: 'flex',
@@ -1050,7 +1050,7 @@ export default function OfflineSyncPage() {
         /* Toggle */
         .tgl { position: relative; display: inline-block; width: 36px; height: 20px; flex-shrink: 0; }
         .tgl input { opacity: 0; width: 0; height: 0; }
-        .tgl-t { position: absolute; inset: 0; cursor: pointer; background: #e2e8f0; border-radius: 20px; transition: .25s; }
+        .tgl-t { position: absolute; top: 0; right: 0; bottom: 0; left: 0; cursor: pointer; background: #e2e8f0; border-radius: 20px; transition: .25s; }
         .tgl-t:before { position: absolute; content: ''; width: 14px; height: 14px; left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: .25s; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
         .tgl input:checked + .tgl-t { background: #FF7A00; }
         .tgl input:checked + .tgl-t:before { transform: translateX(16px); }

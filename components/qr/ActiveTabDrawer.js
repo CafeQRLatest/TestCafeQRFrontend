@@ -97,7 +97,7 @@ export default function ActiveTabDrawer({ isOpen, onClose, activeOrder, brandCol
       <style jsx>{`
         .atd-overlay {
           position: fixed;
-          inset: 0;
+          top: 0; right: 0; bottom: 0; left: 0;
           background: rgba(15, 23, 42, 0.5);
           backdrop-filter: blur(4px);
           z-index: 55;
@@ -114,6 +114,7 @@ export default function ActiveTabDrawer({ isOpen, onClose, activeOrder, brandCol
 
         .atd-drawer {
           width: 100%;
+          max-height: min(80vh, 620px);
           max-height: min(80dvh, 620px);
           background: white;
           border-radius: 28px 28px 0 0;
@@ -134,7 +135,9 @@ export default function ActiveTabDrawer({ isOpen, onClose, activeOrder, brandCol
           }
           .atd-drawer {
             width: min(420px, 100vw);
+            max-height: 100vh;
             max-height: 100dvh;
+            height: 100vh;
             height: 100dvh;
             border-radius: 32px 0 0 32px;
             transform: translateX(100%);

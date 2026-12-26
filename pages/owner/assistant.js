@@ -408,6 +408,7 @@ function AssistantChat() {
           position: relative;
           display: flex;
           flex-direction: column;
+          height: calc(100vh - 140px);
           height: calc(100dvh - 140px);
           min-height: 480px;
         }
@@ -533,7 +534,7 @@ function AssistantChat() {
         .small { font-size: 12px; }
 
         @media (max-width: 768px) {
-          .ask-page { height: calc(100dvh - 120px); }
+          .ask-page { height: calc(100vh - 120px); height: calc(100dvh - 120px); }
           .home h1 { font-size: 21px; }
           .thread { padding: 12px 4px 8px; }
           .dock { padding: 8px 4px 4px; }

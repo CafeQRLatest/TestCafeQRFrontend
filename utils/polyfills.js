@@ -80,5 +80,39 @@ if (typeof window !== 'undefined') {
       return o;
     };
   }
+
+  // 6. AbortController fallback for Chromium < 66 (used by PaymentDialog, POS bootstraps, axios)
+  if (typeof window.AbortController === 'undefined') {
+    window.AbortController = function AbortControllerPolyfill() {
+      const listeners = [];
+      const signal = {
+        aborted: false,
+        reason: undefined,
+        onabort: null,
+        addEventListener: function (type, cb) {
+          if (type === 'abort' && typeof cb === 'function' && listeners.indexOf(cb) === -1) {
+            listeners.push(cb);
+          }
+        },
+        removeEventListener: function (type, cb) {
+          if (type !== 'abort') return;
+          const idx = listeners.indexOf(cb);
+          if (idx >= 0) listeners.splice(idx, 1);
+        },
+        throwIfAborted: function () {
+          if (signal.aborted) throw signal.reason || new Error('Aborted');
+        },
+      };
+      this.signal = signal;
+      this.abort = function (reason) {
+        if (signal.aborted) return;
+        signal.aborted = true;
+        signal.reason = reason;
+        const evt = { type: 'abort', target: signal };
+        if (typeof signal.onabort === 'function') signal.onabort(evt);
+        listeners.slice().forEach(function (cb) { cb(evt); });
+      };
+    };
+  }
 }
 

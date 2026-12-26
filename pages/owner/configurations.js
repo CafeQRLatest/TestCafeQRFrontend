@@ -21,6 +21,7 @@ import { setCachedConfig } from '../../utils/moduleVisibility';
 import { isNonFoodType } from '../../utils/businessTerms';
 import WhatsAppGatewayCard from '../../components/settings/WhatsAppGatewayCard';
 import CashDrawerSettings from '../../components/settings/CashDrawerSettings';
+import BarcodeScannerSettings from '../../components/settings/BarcodeScannerSettings';
 import { validateTaxRateComponents } from '../../utils/taxSplit';
 import { FaEye, FaEyeSlash, FaReceipt, FaPlus, FaTrashAlt, FaCheck, FaEdit, FaPercent, FaBarcode, FaTh, FaList, FaBolt, FaHistory, FaCashRegister, FaTable, FaBroom, FaSearch } from 'react-icons/fa';
 
@@ -2326,6 +2327,10 @@ function ConfigurationsContent() {
                         canTest={canOpenCashDrawer === true || ['ADMIN', 'SUPER_ADMIN'].includes(String(userRole || '').toUpperCase())}
                       />
                     )}
+                    {/* Only shown when Barcode Scanner is turned on under Configuration */}
+                    {!!config.pm_barcode_scanner && (
+                      <BarcodeScannerSettings enabled />
+                    )}
                 </div>
              </div>
           )}
@@ -3851,7 +3856,7 @@ function ConfigurationsContent() {
           :global(.custom-tooltip-wrapper::before) {
             content: '';
             position: absolute;
-            inset: -10px;
+            top: -10px; right: -10px; bottom: -10px; left: -10px;
           }
         }
         :global(.custom-tooltip-icon) {

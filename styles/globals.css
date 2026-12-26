@@ -83,7 +83,6 @@ h1, h2, h3, h4, .outfit-font {
 .premium-mesh-bg {
   position: fixed;
   top: 0; right: 0; bottom: 0; left: 0;
-  inset: 0;
   z-index: -1;
   background: 
     radial-gradient(at 0% 0%, hsla(253,16%,7%,1) 0, transparent 50%), 
@@ -140,7 +139,11 @@ h1, h2, h3, h4, .outfit-font {
 .container {
   width: 100%;
   max-width: var(--cq-page-max);
+  margin-left: auto;
+  margin-right: auto;
   margin-inline: auto;
+  padding-left: var(--cq-gutter);
+  padding-right: var(--cq-gutter);
   padding-inline: max(var(--cq-gutter), var(--cq-safe-left));
 }
 
@@ -333,6 +336,7 @@ h1, h2, h3, h4, .outfit-font {
   .visual-panel,
   .header-graphic {
     width: 100% !important;
+    min-height: clamp(180px, 34vh, 280px) !important;
     min-height: clamp(180px, 34dvh, 280px) !important;
     height: auto !important;
   }
@@ -366,6 +370,8 @@ h1, h2, h3, h4, .outfit-font {
   .wm,
   .subscription-wrapper,
   .container {
+    padding-left: 12px !important;
+    padding-right: 12px !important;
     padding-inline: max(12px, var(--cq-safe-left)) max(12px, var(--cq-safe-right)) !important;
   }
 
@@ -590,6 +596,8 @@ h1, h2, h3, h4, .outfit-font {
   }
 
   .mobile-line-card {
+    margin-left: 12px !important;
+    margin-right: 12px !important;
     margin-inline: 12px !important;
   }
 

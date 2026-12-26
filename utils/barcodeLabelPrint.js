@@ -1,4 +1,28 @@
 import { loadCurrencyDecimals } from './currencyDecimals';
+import { encodeLabelCanvas, uint8ArrayToBase64 } from './labelLanguages';
+
+const ANDROID_ONLY_LABEL_TRANSPORTS = new Set([
+  'ANDROID_USB',
+  'USB_SERIAL',
+  'SUNMI_INTERNAL',
+  'IMIN_INTERNAL',
+  'EPSON_EPOS',
+  'STAR_PRNT',
+  'PAX_INTERNAL',
+  'CLOVER_INTERNAL',
+]);
+
+const PHASE4_LABEL_TRANSPORTS = new Set([
+  'USB_SERIAL',
+  'BLUETOOTH_BLE',
+  'SUNMI_INTERNAL',
+  'IMIN_INTERNAL',
+  'EPSON_EPOS',
+  'STAR_PRNT',
+  'PAX_INTERNAL',
+  'CLOVER_INTERNAL',
+  'IPP',
+]);
 
 /**
  * Utility for generating and printing thermal barcode sticker labels.
@@ -249,6 +273,7 @@ export async function printBarcodeLabel({
   sym = '',
   quantity = 1,
   targetPrinterName = null,
+  targetProfile = null,
   config = null
 }) {
   if (!barcode) {
@@ -260,12 +285,129 @@ export async function printBarcodeLabel({
   const canvas = await generateLabelCanvas({ name, barcode, price, mrp, sym, currencyDecimals, config: cfg });
   const qty = Math.max(1, parseInt(quantity) || 1);
 
-  // Strategy 0: Android Native Bluetooth / LAN Printing (Capacitor APK/AAB)
-  if (typeof window !== 'undefined' && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.getPlatform() === 'android') {
+  let storedProfiles = [];
+  let storedDefaults = {};
+  if (typeof window !== 'undefined') {
     try {
-      const DevicePrinter = window.Capacitor.Plugins?.DevicePrinter;
-      if (DevicePrinter) {
-        const escPosBase64 = canvasToEscPosBase64(canvas);
+      const profilesRaw = localStorage.getItem('PRINT_PROFILES');
+      const defaultsRaw = localStorage.getItem('PRINT_DEFAULTS');
+      storedProfiles = profilesRaw ? JSON.parse(profilesRaw) : [];
+      storedDefaults = defaultsRaw ? JSON.parse(defaultsRaw) : {};
+      if (!Array.isArray(storedProfiles)) storedProfiles = [];
+      if (!storedDefaults || typeof storedDefaults !== 'object') storedDefaults = {};
+    } catch {
+      storedProfiles = [];
+      storedDefaults = {};
+    }
+  }
+
+  const supportsLabelDoc = (profile) => {
+    if (!profile || profile.enabled === false) return false;
+    const docs = Array.isArray(profile.documents) ? profile.documents : [];
+    return docs.length === 0 || docs.includes('LABEL');
+  };
+
+  const isAndroidCapableProfile = (profile) => {
+    if (!profile) return false;
+    const conn = String(profile.connectionType || '').toUpperCase();
+    return conn !== 'WINDOWS_QUEUE' && conn !== 'BLUETOOTH_COM' && conn !== 'WEBUSB';
+  };
+
+  const resolveAndroidLabelProfiles = () => {
+    if (targetProfile) return [targetProfile];
+    const profileMap = new Map(storedProfiles.map((p) => [p.id, p]));
+    const assignedIds = Array.isArray(storedDefaults.labelProfileIds) ? storedDefaults.labelProfileIds : [];
+    const assigned = assignedIds
+      .map((id) => profileMap.get(id))
+      .filter((p) => p && p.enabled !== false && isAndroidCapableProfile(p));
+    if (assigned.length > 0) return assigned;
+    return storedProfiles.filter((p) => supportsLabelDoc(p) && isAndroidCapableProfile(p));
+  };
+
+  const androidLabelProfiles = resolveAndroidLabelProfiles();
+  const anyStoredLabelProfile = storedProfiles.find((p) => supportsLabelDoc(p)) || null;
+  const protocolSourceProfile = targetProfile || androidLabelProfiles[0] || anyStoredLabelProfile;
+
+  const rawProtocol =
+    targetProfile?.labelProtocol ||
+    cfg.labelProtocol ||
+    protocolSourceProfile?.labelProtocol ||
+    (typeof window !== 'undefined' ? localStorage.getItem('PRINT_LABEL_PROTOCOL') : null) ||
+    'ESCPOS';
+  const labelProtocol = String(rawProtocol || 'ESCPOS').trim().toUpperCase();
+
+  const storedGap = typeof window !== 'undefined' ? localStorage.getItem('PRINT_LABEL_GAP_MM') : null;
+  const gapMm = targetProfile?.labelGapMm ?? cfg.labelGapMm ?? protocolSourceProfile?.labelGapMm ?? (storedGap !== null ? Number(storedGap) : 2);
+
+  const storedDpi = typeof window !== 'undefined' ? localStorage.getItem('PRINT_LABEL_DPI') : null;
+  const dpi = targetProfile?.labelDpi ?? cfg.labelDpi ?? protocolSourceProfile?.labelDpi ?? (storedDpi !== null ? Number(storedDpi) : 203);
+
+  const labelBase64 = labelProtocol === 'ESCPOS'
+    ? canvasToEscPosBase64(canvas)
+    : uint8ArrayToBase64(
+      encodeLabelCanvas(canvas, labelProtocol, {
+        widthMm: cfg.widthMm,
+        heightMm: cfg.heightMm,
+        gapMm,
+        dpi,
+        copies: 1,
+      })
+    );
+
+  // Strategy 0: Android Native Printing (Capacitor APK/AAB)
+  if (typeof window !== 'undefined' && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.getPlatform() === 'android') {
+    const DevicePrinter = window.Capacitor.Plugins?.DevicePrinter;
+    if (androidLabelProfiles.length > 0) {
+      if (!DevicePrinter) {
+        throw new Error('DevicePrinter plugin is unavailable on Android.');
+      }
+      await DevicePrinter.ensurePermissions();
+      for (const profile of androidLabelProfiles) {
+        const conn = String(profile.connectionType || '').toUpperCase();
+        if (conn === 'ANDROID_USB') {
+          const vendorId = Number(profile.usbVendorId || profile.vendorId || 0);
+          const productId = Number(profile.usbProductId || profile.productId || 0);
+          if (!vendorId || !productId) {
+            throw new Error('Android USB printer profile requires USB vendor and product IDs.');
+          }
+          for (let i = 0; i < qty; i++) {
+            await DevicePrinter.printUsbPinned({
+              base64: labelBase64,
+              vendorId,
+              productId,
+              serialNumber: profile.usbSerialNumber || profile.serialNumber || undefined,
+            });
+          }
+        } else if (PHASE4_LABEL_TRANSPORTS.has(conn)) {
+          for (let i = 0; i < qty; i++) {
+            await DevicePrinter.printViaTransport({
+              connectionType: conn,
+              base64: labelBase64,
+              target: { ...profile },
+            });
+          }
+        } else if (conn === 'NETWORK') {
+          const host = String(profile.host || '').trim();
+          const port = Number(profile.port || 9100);
+          if (!host) {
+            throw new Error('Network label printer profile requires a host IP address.');
+          }
+          for (let i = 0; i < qty; i++) {
+            await DevicePrinter.printTcpRaw({ base64: labelBase64, host, port });
+          }
+        } else if (conn === 'BLUETOOTH' || conn === 'BLUETOOTH_COM') {
+          const address = String(profile.btAddress || profile.macAddress || '').trim() || undefined;
+          const nameHint = String(profile.btNameHint || profile.name || '').trim() || undefined;
+          for (let i = 0; i < qty; i++) {
+            await DevicePrinter.printRaw({ base64: labelBase64, address, nameContains: nameHint });
+          }
+        } else {
+          throw new Error(`Unsupported Android label printer connectionType: ${conn || 'UNKNOWN'}`);
+        }
+      }
+      return true;
+    } else if (!targetProfile && DevicePrinter) {
+      try {
         const mode = localStorage.getItem('ANDROID_LABEL_MODE') || 'bluetooth';
 
         if (mode === 'lan') {
@@ -273,7 +415,7 @@ export async function printBarcodeLabel({
           const port = Number(localStorage.getItem('PRINTER_PORT_LABEL') || localStorage.getItem('PRINTER_PORT') || 9100);
           if (host) {
             for (let i = 0; i < qty; i++) {
-              await DevicePrinter.printTcpRaw({ base64: escPosBase64, host, port });
+              await DevicePrinter.printTcpRaw({ base64: labelBase64, host, port });
             }
             console.log(`[BarcodeLabel] Printed ${qty} label(s) via Android TCP/LAN to ${host}:${port}`);
             return true;
@@ -302,26 +444,30 @@ export async function printBarcodeLabel({
         }
 
         for (let i = 0; i < qty; i++) {
-          await DevicePrinter.printRaw({ base64: escPosBase64, address, nameContains: nameHint });
+          await DevicePrinter.printRaw({ base64: labelBase64, address, nameContains: nameHint });
         }
         console.log(`[BarcodeLabel] Printed ${qty} label(s) via Android Bluetooth to ${address || 'default'}`);
         return true;
+      } catch (err) {
+        console.warn('[BarcodeLabel] Android Bluetooth label printing error:', err);
       }
-    } catch (err) {
-      console.warn('[BarcodeLabel] Android Bluetooth label printing error:', err);
     }
   }
 
-  // Strategy 1: Silent Raw ESC/POS Thermal Print via CafeQR Print Hub
-  if (typeof window !== 'undefined') {
+  const isAndroidOnlyTarget = Boolean(
+    targetProfile && ANDROID_ONLY_LABEL_TRANSPORTS.has(String(targetProfile.connectionType || '').toUpperCase())
+  );
+
+  // Strategy 1: Silent Raw Thermal Print via CafeQR Print Hub
+  if (typeof window !== 'undefined' && !isAndroidOnlyTarget) {
     const printWinUrl = localStorage.getItem('PRINT_WIN_URL') || 'http://127.0.0.1:3333/printRaw';
-    const printerName = targetPrinterName 
-      || localStorage.getItem('PRINT_WIN_PRINTER_NAME_LABEL') 
-      || localStorage.getItem('PRINT_WIN_PRINTER_NAME') 
+    const printerName = targetProfile?.windowsPrinterName
+      || targetPrinterName
+      || localStorage.getItem('PRINT_WIN_PRINTER_NAME_LABEL')
+      || localStorage.getItem('PRINT_WIN_PRINTER_NAME')
       || '';
 
     try {
-      const escPosBase64 = canvasToEscPosBase64(canvas);
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), 3000);
 
@@ -330,19 +476,23 @@ export async function printBarcodeLabel({
         const resp = await fetch(printWinUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ printerName: printerName || undefined, dataBase64: escPosBase64 }),
+          body: JSON.stringify({ printerName: printerName || undefined, dataBase64: labelBase64 }),
           signal: ctrl.signal
         });
         if (resp.ok) successCount++;
       }
       clearTimeout(t);
       if (successCount > 0) {
-        console.log(`[BarcodeLabel] Printed ${successCount} label(s) via ESC/POS raw print hub to printer: ${printerName || 'default'}`);
+        console.log(`[BarcodeLabel] Printed ${successCount} label(s) via ${labelProtocol} raw print hub to printer: ${printerName || 'default'}`);
         return true;
       }
     } catch (err) {
       console.warn('[BarcodeLabel] Thermal print hub fallback to browser dialog:', err);
     }
+  }
+
+  if (isAndroidOnlyTarget) {
+    throw new Error(`Label printer transport ${targetProfile.connectionType} is only supported on Android native devices.`);
   }
 
   // Strategy 2: Fallback to browser iframe print (for standard office inkjet/laser printers)

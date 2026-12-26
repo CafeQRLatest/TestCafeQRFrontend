@@ -75,6 +75,7 @@ export default function RoleGate({ children, allowedRoles, requiredMenu }) {
       <div className="gate-loading">
         <style jsx>{`
           .gate-loading {
+            min-height: 100vh;
             min-height: 100dvh;
             display: flex;
             align-items: center;
@@ -94,6 +95,7 @@ export default function RoleGate({ children, allowedRoles, requiredMenu }) {
       <div className="gate-loading">
         <style jsx>{`
           .gate-loading {
+            min-height: 100vh;
             min-height: 100dvh;
             display: flex;
             align-items: center;

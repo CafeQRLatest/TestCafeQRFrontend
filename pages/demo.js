@@ -57,7 +57,7 @@ export default function DemoEntryPage() {
   return (
     <div
       style={{
-        minHeight: '100dvh',
+        minHeight: '100vh',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',

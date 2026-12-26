@@ -1978,7 +1978,7 @@ export default function FounderDashboardPage() {
         }
         .founder-chart-grid-lines {
           position: absolute;
-          inset: 0;
+          top: 0; right: 0; bottom: 0; left: 0;
           left: 60px;
           display: flex;
           flex-direction: column;
@@ -2094,7 +2094,7 @@ export default function FounderDashboardPage() {
         /* Modals */
         .founder-modal-overlay {
           position: fixed;
-          inset: 0;
+          top: 0; right: 0; bottom: 0; left: 0;
           background: rgba(15,23,42,0.3);
           backdrop-filter: blur(4px);
           display: flex;

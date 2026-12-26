@@ -66,7 +66,7 @@ export default function AppUpdateBridge() {
       <style jsx>{`
         .update-modal-overlay {
           position: fixed;
-          inset: 0;
+          top: 0; right: 0; bottom: 0; left: 0;
           background: rgba(15, 23, 42, 0.85);
           backdrop-filter: blur(8px);
           z-index: 999999;

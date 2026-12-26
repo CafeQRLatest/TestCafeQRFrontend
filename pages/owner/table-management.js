@@ -951,7 +951,7 @@ function TableContent() {
         .tbl-act.del:hover{color:white;background:#ef4444;box-shadow:0 8px 16px rgba(239,68,68,0.2)}
 
         /* modal */
-        .modal-ov{position:fixed;inset:0;background:rgba(15,23,42,.4);backdrop-filter:blur(8px);z-index:2000;
+        .modal-ov{position:fixed;top: 0; right: 0; bottom: 0; left: 0;background:rgba(15,23,42,.4);backdrop-filter:blur(8px);z-index:2000;
           display:flex;align-items:center;justify-content:center;padding:20px}
         .modal-card{background:white;border-radius:20px;max-width:500px;width:100%;overflow:hidden;
           box-shadow:0 12px 40px rgba(0,0,0,.08);animation:tm-mi .4s cubic-bezier(.2,1,.2,1); border: 1px solid #e2e8f0; border-top: 3px solid #f97316;}

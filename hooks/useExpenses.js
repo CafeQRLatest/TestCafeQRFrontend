@@ -268,7 +268,7 @@ export function useExpenses() {
   const handleSubmit = useCallback(async (payload) => {
     setSaving(true);
     try {
-      const idempotencyKey = crypto.randomUUID
+      const idempotencyKey = (typeof crypto !== 'undefined' && crypto.randomUUID)
         ? crypto.randomUUID()
         : Math.random().toString(36).substring(2) + Date.now().toString(36);
 

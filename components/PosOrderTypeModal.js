@@ -2913,34 +2913,31 @@ export default function PosOrderTypeModal({
 
       {/* ── Payment Settlement Dialog ── */}
       {paymentOrder && (
-        <div style={{ position: 'relative', zIndex: 10005 }}>
-          <PaymentDialog
-            order={paymentOrder}
-            orgId={paymentOrder?.orgId || paymentOrder?.organizationId || config?.orgId}
-            loading={actionBusy === 'settle'}
-            config={config}
-            creditCustomers={creditCustomers}
-            allowCustomerSelection={true}
-            onClose={() => {
-              setPaymentOrder(null);
-            }}
-            onConfirm={handleConfirmPayment}
-            themeColor="orange"
-          />
-        </div>
+        <PaymentDialog
+          order={paymentOrder}
+          orgId={paymentOrder?.orgId || paymentOrder?.organizationId || config?.orgId}
+          loading={actionBusy === 'settle'}
+          config={config}
+          creditCustomers={creditCustomers}
+          allowCustomerSelection={true}
+          onClose={() => {
+            setPaymentOrder(null);
+          }}
+          onConfirm={handleConfirmPayment}
+          themeColor="orange"
+        />
       )}
 
       {/* ── Edit Order Panel ── */}
       {editingOrder && (
-        <div style={{ position: 'relative', zIndex: 10005 }}>
-          <EditOrderPanel
-            order={editingOrder}
-            saving={actionBusy === 'edit_save' || actionBusy === editingOrder?.id}
-            onClose={() => {
-              if (actionBusy === 'edit_save' || actionBusy === editingOrder?.id) return;
-              setEditingOrder(null);
-            }}
-            onSave={async (updatedOrder, originalOrder) => {
+        <EditOrderPanel
+          order={editingOrder}
+          saving={actionBusy === 'edit_save' || actionBusy === editingOrder?.id}
+          onClose={() => {
+            if (actionBusy === 'edit_save' || actionBusy === editingOrder?.id) return;
+            setEditingOrder(null);
+          }}
+          onSave={async (updatedOrder, originalOrder) => {
               setActionBusy('edit_save');
               try {
                 const localKotPrint = isKitchenModuleEnabled(effectiveConfig) && (typeof localPrintWillHandleKind === 'function' ? localPrintWillHandleKind('kot') : true);
@@ -3003,7 +3000,6 @@ export default function PosOrderTypeModal({
               }
             }}
           />
-        </div>
       )}
 
       {/* ── Kot / Bill Thermal Print ── */}
@@ -3523,7 +3519,10 @@ export default function PosOrderTypeModal({
             {changeTableBusy && (
               <div style={{
                 position: 'absolute',
-                inset: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+                left: 0,
                 background: 'rgba(255, 255, 255, 0.88)',
                 display: 'flex',
                 flexDirection: 'column',
@@ -3606,14 +3605,18 @@ export default function PosOrderTypeModal({
         .lob-card::before {
           content: '';
           position: absolute;
-          inset: 0 0 auto 0;
+          top: 0;
+          right: 0;
+          left: 0;
           height: 3px;
           background: linear-gradient(90deg, var(--hd-from), var(--hd-to));
           opacity: 0.85;
         }
         .lob-card:hover {
           transform: translateY(-2px);
+          border-color: var(--accent);
           border-color: color-mix(in srgb, var(--accent) 30%, #eef2f7);
+          box-shadow: 0 2px 4px rgba(15, 23, 42, 0.04), 0 12px 22px -14px rgba(15, 23, 42, 0.25);
           box-shadow: 0 2px 4px rgba(15, 23, 42, 0.04), 0 12px 22px -14px color-mix(in srgb, var(--accent) 50%, transparent);
         }
 
@@ -3633,6 +3636,7 @@ export default function PosOrderTypeModal({
           line-height: 1;
           letter-spacing: -0.02em;
           color: var(--accent-ink);
+          background: var(--accent-soft);
           background: color-mix(in srgb, var(--accent) 12%, #ffffff);
         }
         .lob-status {
@@ -3647,6 +3651,7 @@ export default function PosOrderTypeModal({
           text-transform: capitalize;
           white-space: nowrap;
           color: var(--accent-ink);
+          background: var(--accent-soft);
           background: color-mix(in srgb, var(--accent) 14%, #ffffff);
         }
         .lob-dot {
@@ -3657,7 +3662,7 @@ export default function PosOrderTypeModal({
           animation: lobPulse 2.2s ease-in-out infinite;
         }
         @keyframes lobPulse {
-          0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); }
+          0%, 100% { box-shadow: 0 0 0 0 rgba(255, 122, 0, 0.35); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); }
           50% { box-shadow: 0 0 0 5px transparent; }
         }
         .lob-time {
@@ -3679,12 +3684,13 @@ export default function PosOrderTypeModal({
           padding: 4px 8px;
           border-radius: 10px;
           background: #ffffff;
+          border: 1px dashed var(--accent);
           border: 1px dashed color-mix(in srgb, var(--accent) 45%, #ffffff);
           color: var(--accent-ink);
           transition: background 0.3s var(--ease);
         }
         .lob-tables.can-change { cursor: pointer; }
-        .lob-tables.can-change:hover { background: color-mix(in srgb, var(--accent) 16%, #ffffff); }
+        .lob-tables.can-change:hover { background: var(--accent-soft); background: color-mix(in srgb, var(--accent) 16%, #ffffff); }
         .lob-tables-icon { flex-shrink: 0; margin-top: 4px; opacity: 0.7; }
         .lob-tables-swap { flex-shrink: 0; margin-top: 5px; margin-left: auto; opacity: 0.5; transition: transform 0.4s var(--ease); }
         .lob-tables.can-change:hover .lob-tables-swap { transform: rotate(180deg); opacity: 0.9; }
@@ -3717,11 +3723,12 @@ export default function PosOrderTypeModal({
           overflow-y: auto;
           padding-right: 4px;
           scrollbar-width: thin;
+          scrollbar-color: var(--accent) transparent;
           scrollbar-color: color-mix(in srgb, var(--accent) 55%, #ffffff) transparent;
         }
         .lob-items::-webkit-scrollbar { width: 5px; }
         .lob-items::-webkit-scrollbar-track { background: transparent; border-radius: 999px; }
-        .lob-items::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--accent) 55%, #ffffff); border-radius: 999px; }
+        .lob-items::-webkit-scrollbar-thumb { background: var(--accent); background: color-mix(in srgb, var(--accent) 55%, #ffffff); border-radius: 999px; }
         .lob-items::-webkit-scrollbar-thumb:hover { background: var(--accent); }
         .lob-item {
           display: grid;
@@ -3741,6 +3748,7 @@ export default function PosOrderTypeModal({
           font-size: 11.5px;
           font-weight: 700;
           color: var(--accent-ink);
+          background: var(--accent-soft);
           background: color-mix(in srgb, var(--accent) 12%, #ffffff);
           font-variant-numeric: tabular-nums;
         }
@@ -3788,8 +3796,6 @@ export default function PosOrderTypeModal({
           background: var(--page-bg);
           border: 1px solid #f1f5f9;
         }
-        .lob-foot::before { left: calc(-1 * var(--pad) - 9px); }
-        .lob-foot::after { right: calc(-1 * var(--pad) - 9px); }
         .lob-count {
           padding: 2px 9px;
           border-radius: 999px;
@@ -4454,7 +4460,9 @@ export default function PosOrderTypeModal({
         /* ── Responsive Mobile & Tablet Rules for POS V2 ── */
         @media (max-width: 860px) {
           .pos-order-modal-root {
+            height: calc(100vh - 60px) !important;
             height: calc(100dvh - 60px) !important;
+            max-height: calc(100vh - 60px) !important;
             max-height: calc(100dvh - 60px) !important;
             overflow-x: hidden !important;
           }
@@ -5013,7 +5021,7 @@ const S = {
     width: '100%',
     maxWidth: '100vw',
     height: 'calc(100vh - 60px)',
-    maxHeight: 'calc(100dvh - 60px)',
+    maxHeight: 'calc(100vh - 60px)',
     overflow: 'hidden',
     boxSizing: 'border-box',
     animation: '_ots_in 0.24s cubic-bezier(0.16,1,0.3,1)',
@@ -6343,7 +6351,10 @@ const S = {
   /* Modals */
   modalBackdrop: {
     position: 'fixed',
-    inset: 0,
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     background: 'rgba(15, 23, 42, 0.32)',
     backdropFilter: 'blur(5px)',
     zIndex: 9999,

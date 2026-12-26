@@ -1826,11 +1826,11 @@ export default function PurchaseExcelImportModal({
 
       <style jsx>{`
         .po-excel-overlay {
-          position: fixed; inset: 0; z-index: 9999; background: rgba(15, 23, 42, 0.72);
+          position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 9999; background: rgba(15, 23, 42, 0.72);
           backdrop-filter: blur(5px); display: flex; align-items: center; justify-content: center; padding: 12px;
         }
         .po-excel-modal {
-          background: #ffffff; color: #0f172a; width: min(1400px, 96vw); height: min(92dvh, 960px); max-height: 92dvh;
+          background: #ffffff; color: #0f172a; width: 96vw; max-width: 1400px; width: min(1400px, 96vw); height: 92vh; max-height: 960px; height: min(92vh, 960px); height: min(92dvh, 960px); max-height: 92vh; max-height: 92dvh;
           border-radius: 20px; display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box;
           box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.35); border: 1px solid #e2e8f0;
           font-variant-numeric: tabular-nums;
@@ -2114,7 +2114,7 @@ export default function PurchaseExcelImportModal({
         @media (max-width: 768px) {
           .po-excel-overlay { padding: 0; }
           .po-excel-modal {
-            width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; border: none;
+            width: 100%; height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; border-radius: 0; border: none;
             padding-top: env(safe-area-inset-top);
           }
           .modal-header { padding: 12px 14px; }

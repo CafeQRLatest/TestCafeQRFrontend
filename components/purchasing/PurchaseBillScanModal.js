@@ -1553,7 +1553,7 @@ export default function PurchaseBillScanModal({
       <style jsx>{`
         .bill-scan-overlay {
           position: fixed;
-          inset: 0;
+          top: 0; right: 0; bottom: 0; left: 0;
           z-index: 9999;
           background: rgba(15, 23, 42, 0.7);
           backdrop-filter: blur(6px);
@@ -1568,7 +1568,9 @@ export default function PurchaseBillScanModal({
           background: #ffffff;
           color: #0f172a;
           width: min(1400px, 96vw);
+          height: min(92vh, 960px);
           height: min(92dvh, 960px);
+          max-height: 92vh;
           max-height: 92dvh;
           border-radius: 20px;
           display: flex;
@@ -1606,7 +1608,7 @@ export default function PurchaseBillScanModal({
 
         .saving-overlay {
           position: absolute;
-          inset: 0;
+          top: 0; right: 0; bottom: 0; left: 0;
           z-index: 50;
           background: rgba(255, 255, 255, 0.85);
           backdrop-filter: blur(2px);
@@ -1650,7 +1652,9 @@ export default function PurchaseBillScanModal({
           }
           .bill-scan-modal {
             max-width: 100%;
+            height: 100vh;
             height: 100dvh;
+            max-height: 100vh;
             max-height: 100dvh;
             border-radius: 0;
             padding-top: env(safe-area-inset-top, 0);

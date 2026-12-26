@@ -1020,7 +1020,7 @@ const GraphView = memo(function GraphView({ summary, wall, themeColor, themeColo
         .gv-title-green::before  { background:#10b981 !important; }
 
         .gv-chart-container { position:relative; padding-left:90px; padding-top:20px; margin-top:10px; min-height:330px; }
-        .gv-chart-grid-lines { position:absolute; inset:30px 0 50px 90px; display:flex; flex-direction:column; justify-content:space-between; pointer-events:none; }
+        .gv-chart-grid-lines { position:absolute; top: 30px; right: 0; bottom: 50px; left: 90px; display:flex; flex-direction:column; justify-content:space-between; pointer-events:none; }
         .grid-line { width:100%; border-bottom:1px dashed #e2e8f0; position:relative; }
         .grid-line.zero { border-bottom:1.5px solid #cbd5e1; }
         .grid-line-label { position:absolute; left:-90px; bottom:-7px; width:80px; text-align:right; font-size:10px; font-weight:700; color:#94a3b8; font-family:'JetBrains Mono', monospace; }

@@ -9,6 +9,7 @@ export const PageContainer = styled.div`
   width: 100%;
   max-width: 100%;
   padding: 8px 0 60px;
+  min-height: 100vh;
   min-height: 100dvh;
   font-family: 'Outfit', 'DM Sans', 'Inter', sans-serif;
   background-color: #f8fafc;
@@ -90,6 +91,7 @@ export const CartSidebar = styled.div`
   box-shadow: 0 10px 40px -10px rgba(0,0,0,0.1);
   display: flex;
   flex-direction: column;
+  height: calc(100vh - 120px);
   height: calc(100dvh - 120px);
   position: sticky;
   top: 24px;

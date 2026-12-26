@@ -18,14 +18,14 @@ import { FaTimes, FaWallet, FaBook, FaExclamationTriangle, FaPlus, FaInfoCircle 
 
 const css = {
   overlay: {
-    position: 'fixed', inset: 0, zIndex: 1500,
+    position: 'fixed', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1500,
     display: 'flex', alignItems: 'center', justifyContent: 'center',
     padding: 16,
     background: 'rgba(15,23,42,0.4)', backdropFilter: 'blur(8px)',
   },
   card: {
     width: 'min(340px,100%)',
-    maxHeight: 'calc(100dvh - 40px)',
+    maxHeight: 'calc(100vh - 40px)',
     overflowY: 'auto',
     background: 'white',
     borderRadius: 20,

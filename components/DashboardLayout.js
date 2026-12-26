@@ -395,6 +395,7 @@ export default function DashboardLayout({ children, title, subtitle, showBack = 
 
         /* The Mesh Gradient Background Container */
         .dashboard-wrapper {
+          min-height: 100vh;
           min-height: 100dvh;
           background: 
             radial-gradient(at 0% 0%, rgba(249, 115, 22, 0.05) 0px, transparent 50%),
@@ -517,6 +518,7 @@ export default function DashboardLayout({ children, title, subtitle, showBack = 
       <style jsx>{`
         .layout-grid {
           display: flex;
+          min-height: 100vh;
           min-height: 100dvh;
           width: 100%;
           min-width: 0;
@@ -595,7 +597,7 @@ export default function DashboardLayout({ children, title, subtitle, showBack = 
           transform: translateY(-1px);
         }
 
-        .dashboard-wrapper { min-height: 100dvh; position: relative; }
+        .dashboard-wrapper { min-height: 100vh; min-height: 100dvh; position: relative; }
         
         .header-left { display: flex; align-items: center; gap: clamp(10px, 2vw, 24px); min-width: 0; flex-shrink: 0; }
         .header-text { min-width: 0; }
@@ -749,7 +751,7 @@ export default function DashboardLayout({ children, title, subtitle, showBack = 
           letter-spacing: 0.08em;
         }
         .mobile-sidebar-backdrop {
-          position: fixed; inset: 0; background: rgba(0,0,0,0.45);
+          position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,0.45);
           z-index: 1199; opacity: 0; pointer-events: none; transition: opacity 0.3s;
           backdrop-filter: blur(4px);
         }

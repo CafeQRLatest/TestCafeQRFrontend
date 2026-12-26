@@ -677,7 +677,7 @@ export default function PayrollDashboard({ embedded = false }) {
 
         .empty-state, .loading-state { text-align: center; padding: 40px !important; color: #64748b; font-weight: 600; }
 
-        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 24px; }
+        .modal-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 24px; }
         .modal-content { width: 100%; max-width: 900px; padding: 32px; background: white; border-radius: 20px; max-height: 85vh; overflow-y: auto; }
         .modal-header-flex { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
         .modal-header-flex h3 { margin: 0; font-size: 20px; color: #1e293b; }

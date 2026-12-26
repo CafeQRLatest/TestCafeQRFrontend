@@ -737,7 +737,7 @@ export default function TimesheetsDashboard({ embedded = false }) {
 
         /* Modal styling */
         .modal-overlay {
-          position: fixed; inset: 0; background: rgba(15, 23, 42, 0.4);
+          position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(15, 23, 42, 0.4);
           backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center;
           z-index: 9999; animation: fadeIn 0.2s ease-out;
         }

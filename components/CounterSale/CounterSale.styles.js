@@ -1176,7 +1176,7 @@ export const CsDiscountBtn = styled.button`
 export const CsModalBackdrop = styled.div`
   position: fixed;
   top: 0; right: 0; bottom: 0; left: 0;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0;
   background: rgba(15, 23, 42, 0.4);
   backdrop-filter: blur(4px);
   z-index: 1100;
@@ -1398,7 +1398,7 @@ export const CsMobileCartBackdrop = styled.div`
     display: block;
     position: fixed;
     top: 0; right: 0; bottom: 0; left: 0;
-    inset: 0;
+    top: 0; right: 0; bottom: 0; left: 0;
     background: rgba(15, 23, 42, 0.45);
     backdrop-filter: blur(2px);
     z-index: 1000;

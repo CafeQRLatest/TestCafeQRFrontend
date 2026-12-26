@@ -21,7 +21,7 @@ export default function DemoActivateModal({ open, onClose }) {
       onClick={onClose}
       style={{
         position: 'fixed',
-        inset: 0,
+        top: 0, right: 0, bottom: 0, left: 0,
         zIndex: 10050,
         background: 'rgba(15, 23, 42, 0.55)',
         display: 'flex',
@@ -35,7 +35,7 @@ export default function DemoActivateModal({ open, onClose }) {
         style={{
           width: '100%',
           maxWidth: '440px',
-          maxHeight: '90dvh',
+          maxHeight: '90vh',
           overflowY: 'auto',
           background: '#ffffff',
           borderRadius: '18px',

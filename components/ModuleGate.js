@@ -51,6 +51,7 @@ export default function ModuleGate({ children }) {
         </div>
         <style jsx>{`
           .module-disabled {
+            min-height: calc(100vh - 150px);
             min-height: calc(100dvh - 150px);
             display: flex;
             align-items: center;

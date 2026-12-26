@@ -449,7 +449,7 @@ export default function WasteManagement() {
     .wm .card-info { display:flex; flex-direction:column; gap:3px; min-width:0; }
     .wm .card-name { font-size:14px; font-weight:700; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .wm .card-sub { font-size:12px; color:#64748b; }
-    .wm-pill { display:inline-flex; padding:2px 9px; border-radius:999px; font-size:11px; font-weight:700; background:color-mix(in srgb, var(--rc) 12%, #fff); color:var(--rc); }
+    .wm-pill { display:inline-flex; padding:2px 9px; border-radius:999px; font-size:11px; font-weight:700; background:#f1f5f9; background:color-mix(in srgb, var(--rc) 12%, #fff); color:var(--rc); }
     .wm-link { border:none; background:none; font:700 12px 'Inter',sans-serif; cursor:pointer; padding:4px 6px; border-radius:6px; }
     .wm-link.ed { color:#ea580c; }
     .wm-link.ed:hover { background:#fff7ed; }

@@ -328,7 +328,7 @@ export default function CameraBarcodeScannerModal({
       <style jsx>{`
         .camera-scanner-overlay {
           position: fixed;
-          inset: 0;
+          top: 0; right: 0; bottom: 0; left: 0;
           background: rgba(15, 23, 42, 0.8);
           backdrop-filter: blur(6px);
           z-index: 99999;
@@ -404,7 +404,7 @@ export default function CameraBarcodeScannerModal({
         }
         .camera-scanner-crosshair {
           position: absolute;
-          inset: 0;
+          top: 0; right: 0; bottom: 0; left: 0;
           pointer-events: none;
         }
         .crosshair-corner {

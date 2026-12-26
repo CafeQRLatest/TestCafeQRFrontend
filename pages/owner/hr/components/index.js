@@ -365,7 +365,7 @@ export default function SalaryComponents({ embedded = false }) {
         .icon-btn.edit { background: #fff7ed; color: #c2410c; }
         .icon-btn.delete { background: #fee2e2; color: #b91c1c; }
 
-        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; z-index: 50; }
+        .modal-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; z-index: 50; }
         .modal-content { width: 100%; max-width: 500px; padding: 32px; background: white; border-radius: 20px; }
         .modal-content h3 { margin: 0 0 24px; font-size: 20px; }
         

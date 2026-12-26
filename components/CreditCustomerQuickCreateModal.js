@@ -4,7 +4,10 @@ import api from '../utils/api';
 
 const Backdrop = styled.div`
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 100005;
   background: rgba(15, 23, 42, 0.52);
   backdrop-filter: blur(6px);
@@ -15,6 +18,8 @@ const Backdrop = styled.div`
 `;
 
 const Card = styled.div`
+  width: 100%;
+  max-width: 440px;
   width: min(440px, 100%);
   background: white;
   border: 1px solid #e2e8f0;

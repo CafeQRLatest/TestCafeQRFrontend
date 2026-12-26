@@ -404,7 +404,7 @@ export default function QRMenuPage() {
         <div className="spinner"></div>
         <p>Loading Experience...</p>
         <style jsx>{`
-          .qr-loader { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0f172a; color: white; font-family: 'Inter', sans-serif; padding: 24px; }
+          .qr-loader { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0f172a; color: white; font-family: 'Inter', sans-serif; padding: 24px; }
           .spinner { width: 50px; height: 50px; border: 4px solid rgba(255,255,255,0.1); border-top-color: var(--brand-color); border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 24px; }
           @keyframes spin { to { transform: rotate(360deg); } }
         `}</style>
@@ -420,7 +420,7 @@ export default function QRMenuPage() {
         <h2>{tableInfo.error}</h2>
         <p>{isSubErr ? 'Please contact the restaurant administration to resolve this issue.' : 'Please scan a valid table QR code from your table.'}</p>
         <style jsx>{`
-          .qr-error-screen { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0f172a; color: white; font-family: 'Inter', sans-serif; text-align: center; padding: 20px; }
+          .qr-error-screen { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0f172a; color: white; font-family: 'Inter', sans-serif; text-align: center; padding: 20px; }
           .err-icon { font-size: 64px; margin-bottom: 24px; color: #ef4444; filter: drop-shadow(0 0 20px rgba(239,68,68,0.4)); }
           h2 { margin: 0 0 12px 0; font-weight: 800; font-size: 24px; padding: 0 16px; }
           p { color: #94a3b8; }
@@ -450,7 +450,7 @@ export default function QRMenuPage() {
         </button>
         <style jsx>{`
           .error-screen { 
-            min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center;
             padding: 40px; text-align: center; background: #f8fafc;
           }
           .err-icon { font-size: 64px; margin-bottom: 24px; color: #f59e0b; }
@@ -552,14 +552,14 @@ export default function QRMenuPage() {
 
         <style jsx>{`
           .auth-wrapper {
-            position: relative; min-height: 100dvh; background: #f8fafc;
+            position: relative; min-height: 100vh; min-height: 100dvh; background: #f8fafc;
             display: flex; align-items: center; justify-content: center;
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
             overflow-x: clip; overflow-y: auto; padding: max(20px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
           }
 
           /* Ambient Aurora Background */
-          .bg-aurora { position: absolute; inset: 0; overflow: hidden; z-index: 0; pointer-events: none; }
+          .bg-aurora { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; z-index: 0; pointer-events: none; }
           .aurora-orb {
             position: absolute; width: 70vw; height: 70vw; max-width: 600px; max-height: 600px;
             background: var(--brand-color); border-radius: 50%; filter: blur(80px);
@@ -574,13 +574,13 @@ export default function QRMenuPage() {
 
           .auth-container {
             position: relative; z-index: 10; width: 100%; max-width: min(400px, 100%);
-            display: flex; flex-direction: column; gap: clamp(24px, 5dvh, 40px);
+            display: flex; flex-direction: column; gap: clamp(24px, 5vh, 40px); gap: clamp(24px, 5dvh, 40px);
             animation: slideUpFade 0.8s cubic-bezier(0.16, 1, 0.3, 1);
           }
           @keyframes slideUpFade { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
 
           /* Elegant Header */
-          .auth-header { text-align: center; display: flex; flex-direction: column; align-items: center; margin-top: clamp(0px, 3dvh, 20px); min-width: 0; }
+          .auth-header { text-align: center; display: flex; flex-direction: column; align-items: center; margin-top: clamp(0px, 3vh, 20px); margin-top: clamp(0px, 3dvh, 20px); min-width: 0; }
           .logo-wrap {
             width: clamp(86px, 28vw, 120px); height: clamp(86px, 28vw, 120px); border-radius: clamp(22px, 7vw, 32px); background: #ffffff;
             box-shadow: 0 20px 40px rgba(0,0,0,0.08), inset 0 1px 0 rgba(255,255,255,1);
@@ -901,6 +901,7 @@ export default function QRMenuPage() {
       <style jsx>{`
         :global(body) { margin: 0; padding: 0; background: #f8fafc; color: #0f172a; }
         .qr-container {
+          min-height: 100vh;
           min-height: 100dvh;
           width: 100%;
           background: #f8fafc;
@@ -914,6 +915,7 @@ export default function QRMenuPage() {
           width: 100%;
           max-width: min(100%, 500px);
           background: #ffffff;
+          min-height: 100vh;
           min-height: 100dvh;
           margin: 0 auto;
           position: relative;
@@ -923,7 +925,7 @@ export default function QRMenuPage() {
         }
 
         @media (min-width: 768px) {
-          .qr-content-wrapper { max-width: min(90%, 1100px); border-radius: 24px; margin: 20px auto; min-height: calc(100dvh - 40px); }
+          .qr-content-wrapper { max-width: min(90%, 1100px); border-radius: 24px; margin: 20px auto; min-height: calc(100vh - 40px); min-height: calc(100dvh - 40px); }
         }
 
         /* Header */
@@ -1053,10 +1055,10 @@ export default function QRMenuPage() {
         .fcb-right { width: 28px; height: 28px; background: rgba(255,255,255,0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; }
 
         /* Cart Drawer */
-        .cart-drawer-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.4); backdrop-filter: blur(4px); z-index: 50; opacity: 0; pointer-events: none; transition: opacity 0.3s; display: flex; align-items: flex-end; }
+        .cart-drawer-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(15, 23, 42, 0.4); backdrop-filter: blur(4px); z-index: 50; opacity: 0; pointer-events: none; transition: opacity 0.3s; display: flex; align-items: flex-end; }
         .cart-drawer-overlay.open { opacity: 1; pointer-events: auto; }
-        .cart-drawer { width: 100%; max-height: min(88dvh, 720px); background: white; border-radius: 24px 24px 0 0; display: flex; flex-direction: column; transform: translateY(100%); transition: transform 0.3s cubic-bezier(0.2, 1, 0.2, 1); box-shadow: 0 -10px 30px rgba(0,0,0,0.1); }
         .cart-drawer-overlay.open .cart-drawer { transform: translateY(0); }
+        .cart-drawer { width: 100%; max-height: 88vh; max-height: min(88vh, 720px); max-height: min(88dvh, 720px); background: white; border-radius: 24px 24px 0 0; display: flex; flex-direction: column; transform: translateY(100%); transition: transform 0.3s cubic-bezier(0.2, 1, 0.2, 1); box-shadow: 0 -10px 30px rgba(0,0,0,0.1); }
         
         .cd-drag-handle { width: 36px; height: 4px; background: #cbd5e1; border-radius: 4px; margin: 10px auto 0; }
         .cd-header { padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid #f1f5f9; }

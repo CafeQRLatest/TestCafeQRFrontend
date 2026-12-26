@@ -304,7 +304,7 @@ export default function UserGuide({ enabled, userKey, pageTitle }) {
 
         /* Centred (no target) */
         .ug-overlay {
-          position: fixed; inset: 0; z-index: 1000; padding: 16px;
+          position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 1000; padding: 16px;
           display: flex; align-items: center; justify-content: center;
           background: rgba(15,23,42,.6); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
           animation: ug-fade .18s ease-out;

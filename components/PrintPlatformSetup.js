@@ -265,6 +265,45 @@ const syncThermalTemplateToLocalStorage = (documentKey, template) => {
   syncBoldToLocalStorage(documentKey === 'KOT' ? 'kot' : 'receipt', template);
 };
 
+const CONNECTION_TYPE_OPTIONS = [
+  { value: 'WINDOWS_QUEUE', label: 'Windows queue (USB/Bluetooth/LAN)' },
+  { value: 'NETWORK', label: 'Direct LAN/Wi-Fi TCP' },
+  { value: 'BLUETOOTH', label: 'Bluetooth (Android)' },
+  { value: 'BLUETOOTH_COM', label: 'Bluetooth COM (Windows)' },
+  { value: 'WEBUSB', label: 'Direct WebUSB (Chrome OS/Mac)' },
+  { value: 'ANDROID_USB', label: 'USB (Android Direct)' },
+  { value: 'USB_SERIAL', label: 'USB-to-Serial (Android CDC/CH340/FTDI)' },
+  { value: 'BLUETOOTH_BLE', label: 'Bluetooth Low Energy (BLE)' },
+  { value: 'SUNMI_INTERNAL', label: 'Sunmi Built-in Printer' },
+  { value: 'IMIN_INTERNAL', label: 'iMin Built-in Printer' },
+  { value: 'EPSON_EPOS', label: 'Epson ePOS SDK' },
+  { value: 'STAR_PRNT', label: 'StarPRNT SDK' },
+  { value: 'PAX_INTERNAL', label: 'PAX Built-in Printer' },
+  { value: 'CLOVER_INTERNAL', label: 'Clover Built-in Printer' },
+  { value: 'IPP', label: 'IPP / AirPrint (Network HTTP)' },
+];
+
+const BUILTIN_SDK_TRANSPORTS = new Set([
+  'SUNMI_INTERNAL',
+  'IMIN_INTERNAL',
+  'EPSON_EPOS',
+  'STAR_PRNT',
+  'PAX_INTERNAL',
+  'CLOVER_INTERNAL',
+]);
+
+const PHASE4_TRANSPORTS = new Set([
+  'USB_SERIAL',
+  'BLUETOOTH_BLE',
+  'SUNMI_INTERNAL',
+  'IMIN_INTERNAL',
+  'EPSON_EPOS',
+  'STAR_PRNT',
+  'PAX_INTERNAL',
+  'CLOVER_INTERNAL',
+  'IPP',
+]);
+
 const profileDefaults = (format = 'THERMAL') => ({
   id: newId('printer'),
   name: format === 'REGULAR' ? 'Regular Invoice Printer' : 'Thermal Printer',
@@ -277,6 +316,16 @@ const profileDefaults = (format = 'THERMAL') => ({
   baudRate: 9600,
   btAddress: '',
   btNameHint: '',
+  usbVendorId: '',
+  usbProductId: '',
+  usbSerialNumber: '',
+  bleServiceUuid: '',
+  bleCharUuid: '',
+  ippPath: '/ipp/print',
+  ippUrl: '',
+  labelProtocol: 'ESCPOS',
+  labelGapMm: 2,
+  labelDpi: 203,
   paperPreset: format === 'REGULAR' ? 'A4' : '58MM',
   widthMm: format === 'REGULAR' ? 210 : 58,
   heightMm: format === 'REGULAR' ? 297 : 0,
@@ -308,17 +357,29 @@ const routeDefaults = () => ({
 export const syncPrintConfigToLocalStorage = (config) => {
   if (typeof window === 'undefined' || !config) return;
 
-  // 1. Basic flags
+  const profiles = Array.isArray(config.profiles) ? config.profiles : [];
+  const defaults = config.defaults || {};
+
+  // 1. Basic flags (preserve webusb / bluetooth-ble / Android native modes when no Windows queue is used)
   const existingMode = localStorage.getItem('PRINTER_MODE');
-  if (!existingMode || (existingMode !== 'webusb' && existingMode !== 'bt-android' && existingMode !== 'bt-serial')) {
-    localStorage.setItem('PRINTER_MODE', 'winspool');
+  const hasWindowsProfile = profiles.some((p) => p.connectionType === 'WINDOWS_QUEUE' && p.enabled !== false);
+  const preservedModes = new Set(['webusb', 'bluetooth-ble', 'android-usb', 'bt-android', 'bt-serial']);
+  if (!preservedModes.has(existingMode)) {
+    if (hasWindowsProfile) {
+      localStorage.setItem('PRINTER_MODE', 'winspool');
+    } else if (profiles.some((p) => p.connectionType === 'BLUETOOTH_BLE' && p.enabled !== false)) {
+      localStorage.setItem('PRINTER_MODE', 'bluetooth-ble');
+    } else if (profiles.some((p) => p.connectionType === 'WEBUSB' && p.enabled !== false)) {
+      localStorage.setItem('PRINTER_MODE', 'webusb');
+    } else if (profiles.some((p) => ['ANDROID_USB', 'USB_SERIAL', 'BLUETOOTH', 'NETWORK', 'IPP', ...BUILTIN_SDK_TRANSPORTS].includes(p.connectionType) && p.enabled !== false)) {
+      localStorage.setItem('PRINTER_MODE', 'bt-android');
+    } else if (!existingMode) {
+      localStorage.setItem('PRINTER_MODE', 'winspool');
+    }
   }
   localStorage.setItem('PRINTER_READY', '1');
   localStorage.setItem('PRINT_WIN_URL', 'http://127.0.0.1:3333/printRaw');
   localStorage.setItem('PRINT_WIN_LIST_URL', 'http://127.0.0.1:3333/printers');
-
-  const profiles = Array.isArray(config.profiles) ? config.profiles : [];
-  const defaults = config.defaults || {};
 
   // Helper to find windowsPrinterName by profile ID
   const getPrinterName = (profileId) => {
@@ -491,6 +552,14 @@ export const syncPrintConfigToLocalStorage = (config) => {
   localStorage.setItem('PRINT_LABEL_SHOW_MRP', labelTemplate.showMrp !== false ? '1' : '0');
   localStorage.setItem('PRINT_LABEL_FORMAT', labelTemplate.barcodeFormat || 'AUTO');
 
+  const activeLabelProfile = (Array.isArray(defaults.labelProfileIds) ? defaults.labelProfileIds : [])
+    .map((id) => profiles.find((p) => p.id === id))
+    .find((p) => p && p.enabled !== false)
+    || profiles.find((p) => p.enabled !== false && supportsDoc(p, 'LABEL'));
+  localStorage.setItem('PRINT_LABEL_PROTOCOL', activeLabelProfile?.labelProtocol || 'ESCPOS');
+  localStorage.setItem('PRINT_LABEL_GAP_MM', String(activeLabelProfile?.labelGapMm ?? 2));
+  localStorage.setItem('PRINT_LABEL_DPI', String(activeLabelProfile?.labelDpi ?? 203));
+
   console.log('[print-sync] Local storage synced for loopback mode:', {
     billPrinters,
     kotPrinters,
@@ -510,6 +579,11 @@ const getMissingPrinterWarnings = (config) => {
       if (profile.connectionType === 'WINDOWS_QUEUE') return !profile.windowsPrinterName;
       if (profile.connectionType === 'NETWORK') return !profile.host;
       if (profile.connectionType === 'BLUETOOTH_COM') return !profile.comPort;
+      if (profile.connectionType === 'ANDROID_USB' || profile.connectionType === 'USB_SERIAL') {
+        return !profile.usbVendorId || !profile.usbProductId;
+      }
+      if (profile.connectionType === 'BLUETOOTH_BLE') return !profile.btAddress;
+      if (profile.connectionType === 'IPP') return !profile.host && !profile.ippUrl;
       return false;
     });
     if (missing.length) warnings[type] = missing.map((id) => profileMap.get(id)?.name || id);
@@ -553,17 +627,65 @@ const DOCUMENT_DEFAULTS = [
 ];
 
 const profileDestination = (profile) => {
-  if (profile.connectionType === 'NETWORK') return `${profile.host || 'No host'}:${profile.port || 9100}`;
-  if (profile.connectionType === 'BLUETOOTH') return profile.btNameHint || profile.btAddress || 'Not paired';
-  if (profile.connectionType === 'BLUETOOTH_COM') return profile.comPort || 'No COM port';
-  return profile.windowsPrinterName || 'No Windows queue selected';
+  switch (profile.connectionType) {
+    case 'NETWORK':
+      return `${profile.host || 'No host'}:${profile.port || 9100}`;
+    case 'BLUETOOTH':
+      return profile.btNameHint || profile.btAddress || 'Not paired';
+    case 'BLUETOOTH_COM':
+      return profile.comPort || 'No COM port';
+    case 'WEBUSB':
+      return profile.btNameHint || (profile.usbVendorId ? `USB ${profile.usbVendorId}:${profile.usbProductId || '?'}` : 'WebUSB device');
+    case 'ANDROID_USB':
+      return profile.usbVendorId && profile.usbProductId
+        ? `USB ${profile.usbVendorId}:${profile.usbProductId}${profile.usbSerialNumber ? ` (${profile.usbSerialNumber})` : ''}`
+        : 'USB not pinned';
+    case 'USB_SERIAL':
+      return profile.usbVendorId && profile.usbProductId
+        ? `Serial ${profile.usbVendorId}:${profile.usbProductId} @ ${profile.baudRate || 9600}`
+        : 'USB-Serial not pinned';
+    case 'BLUETOOTH_BLE':
+      return profile.btAddress || 'No BLE MAC';
+    case 'SUNMI_INTERNAL':
+      return 'Sunmi Built-in';
+    case 'IMIN_INTERNAL':
+      return 'iMin Built-in';
+    case 'EPSON_EPOS':
+      return profile.host || profile.btAddress || 'Epson ePOS';
+    case 'STAR_PRNT':
+      return profile.host || profile.btAddress || 'StarPRNT';
+    case 'PAX_INTERNAL':
+      return 'PAX Built-in';
+    case 'CLOVER_INTERNAL':
+      return 'Clover Built-in';
+    case 'IPP':
+      return profile.ippUrl || (profile.host ? `http://${profile.host}:${profile.port || 631}${profile.ippPath || '/ipp/print'}` : 'No IPP host/URL');
+    case 'WINDOWS_QUEUE':
+    default:
+      return profile.windowsPrinterName || 'No Windows queue selected';
+  }
 };
 
 const profileTransportLabel = (profile) => {
-  if (profile.connectionType === 'NETWORK') return 'Direct network';
-  if (profile.connectionType === 'BLUETOOTH') return 'Android Bluetooth';
-  if (profile.connectionType === 'BLUETOOTH_COM') return 'Bluetooth COM';
-  return 'Windows queue';
+  switch (profile.connectionType) {
+    case 'NETWORK': return 'Direct network';
+    case 'BLUETOOTH': return 'Android Bluetooth';
+    case 'BLUETOOTH_COM': return 'Bluetooth COM';
+    case 'WEBUSB': return 'WebUSB';
+    case 'ANDROID_USB': return 'Android USB';
+    case 'USB_SERIAL': return 'Android USB-Serial';
+    case 'BLUETOOTH_BLE': return 'Bluetooth BLE';
+    case 'SUNMI_INTERNAL': return 'Sunmi Built-in';
+    case 'IMIN_INTERNAL': return 'iMin Built-in';
+    case 'EPSON_EPOS': return 'Epson ePOS SDK';
+    case 'STAR_PRNT': return 'StarPRNT SDK';
+    case 'PAX_INTERNAL': return 'PAX Built-in';
+    case 'CLOVER_INTERNAL': return 'Clover Built-in';
+    case 'IPP': return 'IPP / AirPrint';
+    case 'WINDOWS_QUEUE':
+    default:
+      return 'Windows queue';
+  }
 };
 
 const profileSupportsDocument = (profile, documentType) => {
@@ -663,6 +785,15 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
     cancelLabel: 'Cancel',
   });
   const [hideWidget, setHideWidget] = useState(false);
+  const [discoveryState, setDiscoveryState] = useState({
+    open: false,
+    kind: 'usb',
+    profileId: '',
+    loading: false,
+    items: [],
+    error: '',
+  });
+  const [statusResults, setStatusResults] = useState({});
   const terminalsRef = useRef(terminals);
   terminalsRef.current = terminals;
   const scopeIdRef = useRef(scopeId);
@@ -1215,6 +1346,172 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
     return conflicts;
   }, [printConfig.routes]);
 
+  const buildUniversalTestTargets = (profile) => {
+    switch (profile.connectionType) {
+      case 'NETWORK':
+        return { ip: profile.host, port: Number(profile.port || 9100) };
+      case 'BLUETOOTH':
+      case 'BLUETOOTH_COM':
+        return { btAddresses: [profile.btAddress || profile.macAddress].filter(Boolean) };
+      case 'ANDROID_USB':
+        return {
+          usbTargets: (profile.usbVendorId && profile.usbProductId)
+            ? [{
+                vendorId: Number(profile.usbVendorId),
+                productId: Number(profile.usbProductId),
+                serialNumber: profile.usbSerialNumber || undefined,
+              }]
+            : [],
+        };
+      case 'WEBUSB':
+        return {
+          allowPrompt: true,
+          vendorId: profile.usbVendorId ? Number(profile.usbVendorId) : undefined,
+          productId: profile.usbProductId ? Number(profile.usbProductId) : undefined,
+        };
+      case 'WINDOWS_QUEUE':
+        return { winPrinterNames: [profile.windowsPrinterName].filter(Boolean) };
+      default:
+        if (PHASE4_TRANSPORTS.has(profile.connectionType)) {
+          return {
+            transportTargets: [{
+              connectionType: profile.connectionType,
+              target: { ...profile },
+            }],
+          };
+        }
+        return {};
+    }
+  };
+
+  const openUsbDiscovery = async (profile) => {
+    try {
+      const DevicePrinter = window.Capacitor?.Plugins?.DevicePrinter;
+      if (!DevicePrinter?.listUsbPrinters) {
+        throw new Error('Open this page inside the CafeQR Android app to detect USB printers.');
+      }
+      setDiscoveryState({ open: true, kind: 'usb', profileId: profile.id, loading: true, items: [], error: '' });
+      const res = await DevicePrinter.listUsbPrinters({ includeSerial: profile.connectionType === 'USB_SERIAL' });
+      const devices = Array.isArray(res?.devices) ? res.devices : [];
+      setDiscoveryState({
+        open: true,
+        kind: 'usb',
+        profileId: profile.id,
+        loading: false,
+        items: devices,
+        error: devices.length ? '' : 'No matching USB printers detected. Check OTG cable and printer power.',
+      });
+    } catch (err) {
+      setDiscoveryState({
+        open: true,
+        kind: 'usb',
+        profileId: profile.id,
+        loading: false,
+        items: [],
+        error: err?.message || String(err),
+      });
+    }
+  };
+
+  const selectUsbDevice = async (profileId, dev) => {
+    try {
+      const DevicePrinter = window.Capacitor?.Plugins?.DevicePrinter;
+      let granted = true;
+      let serialNumber = dev.serialNumber || '';
+      if (DevicePrinter?.requestUsbPermission) {
+        const perm = await DevicePrinter.requestUsbPermission({
+          vendorId: dev.vendorId,
+          productId: dev.productId,
+          serialNumber: serialNumber || undefined,
+        });
+        granted = perm?.granted !== false;
+        if (perm?.serialNumber) serialNumber = perm.serialNumber;
+      }
+      if (!granted) {
+        showMessage('USB permission was denied for the selected printer.');
+        return;
+      }
+      updateProfile(profileId, {
+        usbVendorId: dev.vendorId,
+        usbProductId: dev.productId,
+        usbSerialNumber: serialNumber,
+        btNameHint: dev.productName || dev.manufacturerName || dev.deviceName || '',
+      });
+      setDiscoveryState((prev) => ({ ...prev, open: false }));
+      showMessage(`✓ Pinned USB printer: ${dev.productName || dev.deviceName || `${dev.vendorId}:${dev.productId}`}`);
+    } catch (err) {
+      showMessage(`✗ USB pinning failed: ${err?.message || String(err)}`);
+    }
+  };
+
+  const openLanDiscovery = async (profile) => {
+    try {
+      const DevicePrinter = window.Capacitor?.Plugins?.DevicePrinter;
+      if (!DevicePrinter?.discoverNetworkPrinters) {
+        throw new Error('Open this page inside the CafeQR Android app to scan the local network.');
+      }
+      setDiscoveryState({ open: true, kind: 'lan', profileId: profile.id, loading: true, items: [], error: '' });
+      const res = await DevicePrinter.discoverNetworkPrinters({ timeoutMs: 2500, includeSubnetScan: true });
+      const printers = Array.isArray(res?.printers) ? res.printers : [];
+      setDiscoveryState({
+        open: true,
+        kind: 'lan',
+        profileId: profile.id,
+        loading: false,
+        items: printers,
+        error: printers.length ? '' : 'No LAN printers discovered on this Wi-Fi/subnet.',
+      });
+    } catch (err) {
+      setDiscoveryState({
+        open: true,
+        kind: 'lan',
+        profileId: profile.id,
+        loading: false,
+        items: [],
+        error: err?.message || String(err),
+      });
+    }
+  };
+
+  const selectLanPrinter = (profileId, item) => {
+    const profile = printConfig.profiles.find((p) => p.id === profileId);
+    const changes = {
+      host: item.host || '',
+      port: Number(item.port || (profile?.connectionType === 'IPP' ? 631 : 9100)),
+    };
+    if (profile?.connectionType === 'IPP' && !profile.ippPath) {
+      changes.ippPath = '/ipp/print';
+    }
+    updateProfile(profileId, changes);
+    setDiscoveryState((prev) => ({ ...prev, open: false }));
+    showMessage(`✓ Selected LAN printer: ${item.name || item.host}:${changes.port}`);
+  };
+
+  const checkProfileStatus = async (profile) => {
+    try {
+      const DevicePrinter = window.Capacitor?.Plugins?.DevicePrinter;
+      if (!DevicePrinter?.queryPrinterStatus) {
+        throw new Error('Status check requires the CafeQR Android app.');
+      }
+      setStatusResults((prev) => ({ ...prev, [profile.id]: { loading: true } }));
+      const res = await DevicePrinter.queryPrinterStatus({
+        connectionType: profile.connectionType,
+        vendorId: profile.usbVendorId ? Number(profile.usbVendorId) : undefined,
+        productId: profile.usbProductId ? Number(profile.usbProductId) : undefined,
+        serialNumber: profile.usbSerialNumber || undefined,
+        host: profile.host || undefined,
+        port: profile.port ? Number(profile.port) : undefined,
+        address: profile.btAddress || undefined,
+      });
+      setStatusResults((prev) => ({ ...prev, [profile.id]: { loading: false, ...res } }));
+    } catch (err) {
+      setStatusResults((prev) => ({
+        ...prev,
+        [profile.id]: { loading: false, queryError: err?.message || String(err) },
+      }));
+    }
+  };
+
   const testProfile = async (profile) => {
     setBusy(true);
     try {
@@ -1225,7 +1522,11 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
         syncPrintConfigToLocalStorage(toSync);
       }
 
-      if (isNativePrintServicePaired()) {
+      const usePairedWinService = isNativePrintServicePaired()
+        && !isNativeAndroid()
+        && (profile.connectionType === 'WINDOWS_QUEUE' || profile.connectionType === 'BLUETOOTH_COM' || profile.connectionType === 'NETWORK');
+
+      if (usePairedWinService) {
         await submitNativePrintJob({
           idempotencyKey: `test:${profile.id}:${Date.now()}`,
           jobKind: 'test',
@@ -1246,14 +1547,14 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
           ? `Saved and queued a test print for ${profileDisplayLabel(profile)}.`
           : `Test print queued locally. Cloud synchronization remains pending.`);
       } else {
-        // Unpaired / Direct Loopback Mode
         await printUniversal({
           text: `CafeQR ${profile.format === 'REGULAR' ? 'Regular' : 'Thermal'} Test Print\n${profile.name}\n${new Date().toLocaleString()}\n\n\n\n\n`,
           jobKind: 'bill',
-          winPrinterNames: [profile.windowsPrinterName],
           outputFormat: profile.format,
+          printerProfileId: profile.id,
+          ...buildUniversalTestTargets(profile),
         });
-        showMessage(`Saved and sent test print directly to ${profile.windowsPrinterName || 'local printer'}.`);
+        showMessage(`Saved and sent test print directly to ${profileDestination(profile)}.`);
       }
       await refreshService();
     } catch (error) {
@@ -1280,7 +1581,13 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
           name: 'SAMPLE ITEM',
           barcode: '8901491361026',
           price: 99.00,
-          targetPrinterName: profile.windowsPrinterName,
+          targetPrinterName: profile.connectionType === 'WINDOWS_QUEUE' ? profile.windowsPrinterName : (profile.btAddress || null),
+          targetProfile: profile,
+          config: {
+            labelProtocol: profile.labelProtocol || 'ESCPOS',
+            labelGapMm: profile.labelGapMm ?? 2,
+            labelDpi: profile.labelDpi ?? 203,
+          },
           quantity: 1
         });
         showMessage(`Saved and sent a test barcode label to ${profileDisplayLabel(profile)}.`);
@@ -1292,7 +1599,11 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
         ? `--- TEST KOT ---\nTerminal: 1\nDate: ${new Date().toLocaleString()}\n----------------\nQty  Item\n1    Paneer Butter Masala\n2    Butter Naan\n----------------\n\n\n\n\n`
         : `--- TEST BILL ---\nCafeQR Restaurant\nDate: ${new Date().toLocaleString()}\n----------------\nQty  Item              Price\n1    Paneer Masala    180.00\n2    Butter Naan       80.00\n----------------\nTotal:                260.00\nGST 5%:                13.00\nGrand Total:          273.00\n----------------\nThank you for visiting!\n\n\n\n\n`;
 
-      if (isNativePrintServicePaired()) {
+      const usePairedWinService = isNativePrintServicePaired()
+        && !isNativeAndroid()
+        && (profile.connectionType === 'WINDOWS_QUEUE' || profile.connectionType === 'BLUETOOTH_COM' || profile.connectionType === 'NETWORK');
+
+      if (usePairedWinService) {
         console.log('[print-test] Device is paired, submitting job to native print service...');
         await submitNativePrintJob({
           idempotencyKey: `test-${kind.toLowerCase()}:${profile.id}:${Date.now()}`,
@@ -1315,15 +1626,16 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
         });
         showMessage(`Saved and queued a test ${kind} print for ${profileDisplayLabel(profile)}.`);
       } else {
-        // Unpaired / Direct Loopback Mode
-        console.log('[print-test] Device is unpaired (Loopback Mode), sending raw text to printer...');
+        // Unpaired / Direct Loopback / Android / Universal Transport Mode
+        console.log('[print-test] Sending raw test print via universal gateway...');
         await printUniversal({
           text,
           jobKind: kind.toLowerCase(),
-          winPrinterNames: [profile.windowsPrinterName],
           outputFormat: profile.format,
+          printerProfileId: profile.id,
+          ...buildUniversalTestTargets(profile),
         });
-        showMessage(`Saved and sent test ${kind} print directly to ${profile.windowsPrinterName || 'local printer'}.`);
+        showMessage(`Saved and sent test ${kind} print directly to ${profileDestination(profile)}.`);
       }
       await refreshService();
     } catch (error) {
@@ -1750,7 +2062,11 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
             </div>
           </header>
           <div className="profile-list">
-            {printConfig.profiles.map((profile) => (
+            {printConfig.profiles.map((profile) => {
+              const needsWinHealth = profile.connectionType === 'WINDOWS_QUEUE' || profile.connectionType === 'BLUETOOTH_COM';
+              const canCheckStatus = profile.connectionType === 'ANDROID_USB' || profile.connectionType === 'NETWORK' || profile.connectionType === 'BLUETOOTH';
+              const statusInfo = statusResults[profile.id];
+              return (
               <div className="profile" key={profile.id}>
                 <div className="profile-head">
                   <div className={`format-icon ${profile.format.toLowerCase()}`}><FaPrint /></div>
@@ -1758,18 +2074,21 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
                   <span className="format-label">{profile.format}</span>
                   <button className="icon" title="Delete profile" onClick={() => deleteProfile(profile.id)}><FaTrash /></button>
                 </div>
-                <div className="form-grid compact">
+                <div className="form-grid compact universal-grid">
                   <Field label="Connection">
                     <NiceSelect
                       value={profile.connectionType}
-                      onChange={(value) => updateProfile(profile.id, { connectionType: value })}
-                      options={[
-                        { value: 'WINDOWS_QUEUE', label: 'Windows queue (USB/Bluetooth/LAN)' },
-                        { value: 'NETWORK', label: 'Direct LAN/Wi-Fi TCP' },
-                        { value: 'BLUETOOTH', label: 'Bluetooth (Android)' },
-                        { value: 'BLUETOOTH_COM', label: 'Bluetooth COM (Windows)' },
-                        { value: 'WEBUSB', label: 'Direct WebUSB (Chrome OS/Mac)' }
-                      ]}
+                      onChange={(value) => {
+                        const patch = { connectionType: value };
+                        if (value === 'IPP' && (!profile.port || profile.port === 9100)) {
+                          patch.port = 631;
+                          if (!profile.ippPath) patch.ippPath = '/ipp/print';
+                        } else if (value === 'NETWORK' && (!profile.port || profile.port === 631)) {
+                          patch.port = 9100;
+                        }
+                        updateProfile(profile.id, patch);
+                      }}
+                      options={CONNECTION_TYPE_OPTIONS}
                     />
                   </Field>
                   <Field label="Format">
@@ -1797,10 +2116,98 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
                       />
                     </Field>
                   )}
-                  {profile.connectionType === 'NETWORK' && (
+                  {(profile.connectionType === 'NETWORK' || profile.connectionType === 'IPP') && (
                     <>
-                      <Field label="IP / Host"><input value={profile.host || ''} onChange={(event) => updateProfile(profile.id, { host: event.target.value })} /></Field>
-                      <Field label="Port"><input type="number" value={profile.port || 9100} onChange={(event) => updateProfile(profile.id, { port: Number(event.target.value) })} /></Field>
+                      <Field label="IP / Host">
+                        <input
+                          className="hw-id-input"
+                          value={profile.host || ''}
+                          onChange={(event) => updateProfile(profile.id, { host: event.target.value.trim() })}
+                          placeholder="192.168.1.50"
+                        />
+                      </Field>
+                      <Field label="Port">
+                        <input
+                          type="number"
+                          value={profile.port || (profile.connectionType === 'IPP' ? 631 : 9100)}
+                          onChange={(event) => updateProfile(profile.id, { port: Number(event.target.value) })}
+                        />
+                      </Field>
+                      {profile.connectionType === 'IPP' && (
+                        <>
+                          <Field label="IPP Path">
+                            <input
+                              className="hw-id-input"
+                              value={profile.ippPath ?? '/ipp/print'}
+                              onChange={(event) => updateProfile(profile.id, { ippPath: event.target.value })}
+                              placeholder="/ipp/print"
+                            />
+                          </Field>
+                          <Field label="IPP URL (optional)">
+                            <input
+                              className="hw-id-input"
+                              value={profile.ippUrl || ''}
+                              onChange={(event) => updateProfile(profile.id, { ippUrl: event.target.value.trim() })}
+                              placeholder="http://192.168.1.50:631/ipp/print"
+                            />
+                          </Field>
+                        </>
+                      )}
+                      {isNativeAndroid() && (
+                        <Field label="LAN Discovery">
+                          <button className="secondary action-touch" type="button" onClick={() => openLanDiscovery(profile)}>
+                            <FaNetworkWired /> Discover LAN Printers
+                          </button>
+                        </Field>
+                      )}
+                    </>
+                  )}
+                  {(profile.connectionType === 'ANDROID_USB' || profile.connectionType === 'USB_SERIAL') && (
+                    <>
+                      <Field label="USB Vendor ID">
+                        <input
+                          type="number"
+                          min="1"
+                          className="hw-id-input"
+                          value={profile.usbVendorId || ''}
+                          onChange={(event) => updateProfile(profile.id, { usbVendorId: event.target.value ? Number(event.target.value) : '' })}
+                          placeholder="e.g. 1155"
+                        />
+                      </Field>
+                      <Field label="USB Product ID">
+                        <input
+                          type="number"
+                          min="1"
+                          className="hw-id-input"
+                          value={profile.usbProductId || ''}
+                          onChange={(event) => updateProfile(profile.id, { usbProductId: event.target.value ? Number(event.target.value) : '' })}
+                          placeholder="e.g. 22304"
+                        />
+                      </Field>
+                      <Field label="USB Serial Number">
+                        <input
+                          className="hw-id-input"
+                          value={profile.usbSerialNumber || ''}
+                          onChange={(event) => updateProfile(profile.id, { usbSerialNumber: event.target.value.trim() })}
+                          placeholder="Optional serial number"
+                        />
+                      </Field>
+                      {profile.connectionType === 'USB_SERIAL' && (
+                        <Field label="Baud rate">
+                          <input
+                            type="number"
+                            value={profile.baudRate || 9600}
+                            onChange={(event) => updateProfile(profile.id, { baudRate: Number(event.target.value) || 9600 })}
+                          />
+                        </Field>
+                      )}
+                      {isNativeAndroid() && (
+                        <Field label="USB Hardware">
+                          <button className="secondary action-touch" type="button" onClick={() => openUsbDiscovery(profile)}>
+                            <FaPrint /> Detect &amp; Pin USB Printer
+                          </button>
+                        </Field>
+                      )}
                     </>
                   )}
                   {profile.connectionType === 'BLUETOOTH_COM' && (
@@ -1825,6 +2232,7 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
                     <>
                       <Field label="Bluetooth MAC Address">
                         <input
+                          className="hw-id-input"
                           value={profile.btAddress || ''}
                           onChange={(event) => updateProfile(profile.id, { btAddress: event.target.value.trim() })}
                           placeholder="00:11:22:33:44:55"
@@ -1839,7 +2247,7 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
                       )}
                       {isNativeAndroid() && (
                         <Field label="Pair Device">
-                          <button className="secondary" type="button" onClick={async () => {
+                          <button className="secondary action-touch" type="button" onClick={async () => {
                             try {
                               const DevicePrinter = window.Capacitor?.Plugins?.DevicePrinter;
                               if (!DevicePrinter) throw new Error('Open this page inside the CafeQR Android app.');
@@ -1870,9 +2278,68 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
                       )}
                     </>
                   )}
+                  {profile.connectionType === 'BLUETOOTH_BLE' && (
+                    <>
+                      <Field label="BLE MAC Address">
+                        <input
+                          className="hw-id-input"
+                          value={profile.btAddress || ''}
+                          onChange={(event) => updateProfile(profile.id, { btAddress: event.target.value.trim() })}
+                          placeholder="AA:BB:CC:DD:EE:FF"
+                        />
+                      </Field>
+                      <Field label="BLE Service UUID (optional)">
+                        <input
+                          className="hw-id-input"
+                          value={profile.bleServiceUuid || ''}
+                          onChange={(event) => updateProfile(profile.id, { bleServiceUuid: event.target.value.trim() })}
+                          placeholder="Auto-detect standard thermal BLE UUID"
+                        />
+                      </Field>
+                      <Field label="BLE Write Char UUID (optional)">
+                        <input
+                          className="hw-id-input"
+                          value={profile.bleCharUuid || ''}
+                          onChange={(event) => updateProfile(profile.id, { bleCharUuid: event.target.value.trim() })}
+                          placeholder="Auto-detect writable characteristic"
+                        />
+                      </Field>
+                    </>
+                  )}
+                  {BUILTIN_SDK_TRANSPORTS.has(profile.connectionType) && (
+                    <>
+                      {(profile.connectionType === 'EPSON_EPOS' || profile.connectionType === 'STAR_PRNT') && (
+                        <>
+                          <Field label="Target IP / Host (optional)">
+                            <input
+                              className="hw-id-input"
+                              value={profile.host || ''}
+                              onChange={(event) => updateProfile(profile.id, { host: event.target.value.trim() })}
+                              placeholder="192.168.1.50"
+                            />
+                          </Field>
+                          <Field label="Target BT MAC (optional)">
+                            <input
+                              className="hw-id-input"
+                              value={profile.btAddress || ''}
+                              onChange={(event) => updateProfile(profile.id, { btAddress: event.target.value.trim() })}
+                              placeholder="00:11:22:33:44:55"
+                            />
+                          </Field>
+                        </>
+                      )}
+                      <Field label="Terminal SDK">
+                        <span className="hw-sdk-note">
+                          {profile.connectionType === 'EPSON_EPOS' || profile.connectionType === 'STAR_PRNT'
+                            ? 'Uses vendor SDK when AAR is bundled in android/app/libs/.'
+                            : 'Uses built-in POS terminal printer service on Android hardware.'}
+                        </span>
+                      </Field>
+                    </>
+                  )}
                   {profile.connectionType === 'WEBUSB' && (
                     <Field label="USB Pairing">
-                      <button className="secondary" type="button" onClick={async () => {
+                      <button className="secondary action-touch" type="button" onClick={async () => {
                         try {
                           const device = await navigator.usb.requestDevice({ filters: [] });
                           alert(`✓ USB Printer (${device.productName || 'USB Printer'}) paired successfully!`);
@@ -1920,6 +2387,44 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
                   {profile.format === 'REGULAR' && <Field label="Height (mm)"><input type="number" value={profile.heightMm || ''} onChange={(event) => updateProfile(profile.id, { heightMm: Number(event.target.value) })} /></Field>}
                   {profile.format === 'THERMAL' && <Field label="Columns"><input type="number" value={profile.columns || 32} onChange={(event) => updateProfile(profile.id, { columns: Number(event.target.value) })} /></Field>}
                   <Field label="Copies"><input type="number" min="1" max="10" value={profile.copies || 1} onChange={(event) => updateProfile(profile.id, { copies: Number(event.target.value) })} /></Field>
+                  {profileSupportsDocument(profile, 'LABEL') && Array.isArray(profile.documents) && profile.documents.includes('LABEL') && (
+                    <>
+                      <Field label="Label Protocol">
+                        <NiceSelect
+                          value={profile.labelProtocol || 'ESCPOS'}
+                          onChange={(value) => updateProfile(profile.id, { labelProtocol: value })}
+                          options={[
+                            { value: 'ESCPOS', label: 'ESC/POS Raster (Default)' },
+                            { value: 'TSPL', label: 'TSPL (TSC / Xprinter)' },
+                            { value: 'ZPL', label: 'ZPL (Zebra)' },
+                            { value: 'EPL', label: 'EPL2 (Eltron / Zebra)' },
+                            { value: 'SBPL', label: 'SBPL (SATO)' },
+                          ]}
+                        />
+                      </Field>
+                      <Field label="Label Gap (mm)">
+                        <input
+                          type="number"
+                          min="0"
+                          max="20"
+                          step="0.5"
+                          value={profile.labelGapMm ?? 2}
+                          onChange={(event) => updateProfile(profile.id, { labelGapMm: Number(event.target.value) })}
+                        />
+                      </Field>
+                      <Field label="Label DPI">
+                        <NiceSelect
+                          value={String(profile.labelDpi ?? 203)}
+                          onChange={(value) => updateProfile(profile.id, { labelDpi: Number(value) })}
+                          options={[
+                            { value: '203', label: '203 DPI (Standard)' },
+                            { value: '300', label: '300 DPI (High Res)' },
+                            { value: '600', label: '600 DPI' },
+                          ]}
+                        />
+                      </Field>
+                    </>
+                  )}
                 </div>
                 <div className="document-toggles">
                   {['KOT', 'BILL', 'INVOICE', 'LABEL'].map((documentType) => (
@@ -1942,13 +2447,37 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
                     </label>
                   ))}
                   <span className="profile-destination">{profileDestination(profile)}</span>
-                  <div className="test-buttons-group" style={{ display: 'flex', gap: '6px', marginLeft: 'auto' }}>
-                    <button className="secondary test" onClick={() => testProfile(profile)} disabled={!health || busy}>Save & Test</button>
-                    <button className="secondary test" onClick={() => testDocType(profile, 'KOT')} disabled={!health || busy} style={{ backgroundColor: '#eff6ff', color: '#1e40af', borderColor: '#bfdbfe' }}>Test KOT</button>
-                    <button className="secondary test" onClick={() => testDocType(profile, 'BILL')} disabled={!health || busy} style={{ backgroundColor: '#ecfdf5', color: '#065f46', borderColor: '#a7f3d0' }}>Test Bill</button>
-                    <button className="secondary test" onClick={() => testDocType(profile, 'LABEL')} disabled={!health || busy} style={{ backgroundColor: '#fef3c7', color: '#92400e', borderColor: '#fde68a' }}>Test Label</button>
+                  <div className="test-buttons-group">
+                    {canCheckStatus && isNativeAndroid() && (
+                      <button
+                        type="button"
+                        className="secondary test"
+                        onClick={() => checkProfileStatus(profile)}
+                        disabled={busy || statusInfo?.loading}
+                      >
+                        {statusInfo?.loading ? 'Checking...' : 'Check Status'}
+                      </button>
+                    )}
+                    <button className="secondary test" onClick={() => testProfile(profile)} disabled={(needsWinHealth && !health) || busy}>Save &amp; Test</button>
+                    <button className="secondary test" onClick={() => testDocType(profile, 'KOT')} disabled={(needsWinHealth && !health) || busy} style={{ backgroundColor: '#eff6ff', color: '#1e40af', borderColor: '#bfdbfe' }}>Test KOT</button>
+                    <button className="secondary test" onClick={() => testDocType(profile, 'BILL')} disabled={(needsWinHealth && !health) || busy} style={{ backgroundColor: '#ecfdf5', color: '#065f46', borderColor: '#a7f3d0' }}>Test Bill</button>
+                    <button className="secondary test" onClick={() => testDocType(profile, 'LABEL')} disabled={(needsWinHealth && !health) || busy} style={{ backgroundColor: '#fef3c7', color: '#92400e', borderColor: '#fde68a' }}>Test Label</button>
                   </div>
                 </div>
+                {statusInfo && !statusInfo.loading && (
+                  <div className={`printer-status-inline ${statusInfo.queryError || statusInfo.error || statusInfo.paperOut || statusInfo.coverOpen || statusInfo.online === false ? 'warn' : 'ok'}`}>
+                    {statusInfo.queryError ? (
+                      <span>Status check failed: {statusInfo.queryError}</span>
+                    ) : (
+                      <span>
+                        {statusInfo.online ? 'Online' : 'Offline'}
+                        {statusInfo.paperOut ? ' · Paper Out' : statusInfo.paperLow ? ' · Paper Low' : ' · Paper OK'}
+                        {statusInfo.coverOpen ? ' · Cover Open' : ''}
+                        {statusInfo.error ? ' · Printer Error' : ''}
+                      </span>
+                    )}
+                  </div>
+                )}
                 {profile.format === 'THERMAL' && (
                   <div className="profile-template-overrides">
                     {renderTemplateOverride(profile, 'kot', 'KOT', printConfig.kotTemplate || DEFAULT_KOT_TEMPLATE)}
@@ -1956,7 +2485,8 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
                   </div>
                 )}
               </div>
-            ))}
+              );
+            })}
             {!printConfig.profiles.length && <div className="empty-state"><FaPrint /><strong>No printer profiles</strong><span>Add the first thermal or regular printer.</span></div>}
           </div>
         </section>
@@ -1984,12 +2514,11 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
               }}>
                 <FaExclamationTriangle style={{ flexShrink: 0, marginTop: '2px' }} />
                 <div>
-                  <strong>Printer queue not set — printing will fail</strong>
+                  <strong>Printer target not configured — printing will fail</strong>
                   <ul style={{ margin: '6px 0 0', paddingLeft: '18px' }}>
                     {entries.map(([type, names]) => (
                       <li key={type}>
-                        <strong>{type}</strong>: {names.join(', ')} {names.length === 1 ? 'has' : 'have'} no
-                        Windows printer queue selected. Go to{' '}
+                        <strong>{type}</strong>: {names.join(', ')} {names.length === 1 ? 'is' : 'are'} missing required connection details. Go to{' '}
                         <button onClick={() => setTab('profiles')}
                           style={{
                             background: 'none', border: 'none', padding: 0, color: '#92400e',
@@ -1997,7 +2526,7 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
                           }}>
                           Printer Profiles
                         </button>{' '}
-                        and pick a printer from the &quot;Windows printer&quot; dropdown, then click <strong>Save Printing</strong>.
+                        to complete the configuration, then click <strong>Save Printing</strong>.
                       </li>
                     ))}
                   </ul>
@@ -2141,6 +2670,55 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
 
       {message && <div className="platform-toast">{message}</div>}
 
+      {discoveryState.open && (
+        <CafeQRPopup
+          title={discoveryState.kind === 'usb' ? 'Detected USB Printers' : 'Discovered LAN Printers'}
+          onClose={() => setDiscoveryState((prev) => ({ ...prev, open: false }))}
+          hideFooter
+          maxWidth="540px"
+        >
+          <div className="discovery-picker">
+            {discoveryState.loading && (
+              <div className="discovery-empty">Scanning for printers...</div>
+            )}
+            {!discoveryState.loading && discoveryState.error && (
+              <div className="discovery-empty error">{discoveryState.error}</div>
+            )}
+            {!discoveryState.loading && discoveryState.items.length > 0 && (
+              <div className="discovery-list">
+                {discoveryState.kind === 'usb' ? discoveryState.items.map((dev, idx) => (
+                  <button
+                    type="button"
+                    key={`${dev.vendorId}-${dev.productId}-${dev.serialNumber || idx}`}
+                    className="discovery-item"
+                    onClick={() => selectUsbDevice(discoveryState.profileId, dev)}
+                  >
+                    <strong>{dev.productName || dev.manufacturerName || dev.deviceName || 'USB Printer'}</strong>
+                    <span className="hw-id-text">
+                      VID: {dev.vendorId} · PID: {dev.productId}
+                      {dev.serialNumber ? ` · SN: ${dev.serialNumber}` : ''}
+                      {` · Class: ${dev.interfaceClass}`}
+                    </span>
+                  </button>
+                )) : discoveryState.items.map((printer, idx) => (
+                  <button
+                    type="button"
+                    key={`${printer.host}-${printer.port}-${idx}`}
+                    className="discovery-item"
+                    onClick={() => selectLanPrinter(discoveryState.profileId, printer)}
+                  >
+                    <strong>{printer.name || printer.host}</strong>
+                    <span className="hw-id-text">
+                      {printer.host}:{printer.port} · {printer.serviceType || printer.source || 'network'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </CafeQRPopup>
+      )}
+
       {confirmModal.isOpen && (
         <CafeQRPopup
           title={confirmModal.title}
@@ -2160,28 +2738,30 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
 
 
       <style jsx global>{`
-        .print-platform { display: flex; flex-direction: column; gap: 16px; min-width: 0; color: #172033; }
+        .print-platform { width: 100%; max-width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; min-width: 0; color: #172033; }
+        .print-platform *, .print-platform *::before, .print-platform *::after { box-sizing: border-box; }
         .print-platform .platform-toolbar { display: flex; align-items: end; gap: 14px; flex-wrap: wrap; padding: 14px 16px; border: 1px solid #dfe5ee; background: #fff; border-radius: 8px; }
-        .print-platform .scope-control { display: flex; flex-direction: column; gap: 6px; }
+        .print-platform .scope-control { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
         .print-platform .scope-control label, .print-platform .field span { font-size: 11px; font-weight: 800; color: #60708a; text-transform: uppercase; }
-        .print-platform .segmented { display: flex; padding: 3px; background: #edf1f6; border-radius: 7px; }
-        .print-platform .segmented button { border: 0; background: transparent; padding: 8px 12px; font-weight: 700; color: #66758d; cursor: pointer; border-radius: 5px; }
+        .print-platform .segmented { display: flex; flex-wrap: wrap; padding: 3px; background: #edf1f6; border-radius: 7px; }
+        .print-platform .segmented button { border: 0; background: transparent; padding: 8px 12px; min-height: 44px; font-weight: 700; color: #66758d; cursor: pointer; border-radius: 5px; }
         .print-platform .segmented button.active { background: white; color: #f97316; box-shadow: 0 1px 4px rgba(15,23,42,.1); }
         .print-platform .terminal-field { min-width: 220px; }
         .print-platform .platform-toolbar .primary { margin-left: auto; }
         .print-platform .platform-tabs { display: flex; overflow-x: auto; padding: 5px; background: #edf1f6; border-radius: 8px; }
-        .print-platform .platform-tabs button { flex: 1; min-width: max-content; border: 0; background: transparent; padding: 11px 14px; color: #60708a; font-weight: 750; cursor: pointer; display: flex; justify-content: center; align-items: center; gap: 7px; border-radius: 6px; }
+        .print-platform .platform-tabs button { flex: 1; min-width: max-content; min-height: 44px; border: 0; background: transparent; padding: 11px 14px; color: #60708a; font-weight: 750; cursor: pointer; display: flex; justify-content: center; align-items: center; gap: 7px; border-radius: 6px; }
         .print-platform .platform-tabs button.active { background: white; color: #f97316; box-shadow: 0 2px 7px rgba(15,23,42,.08); }
-        .print-platform .surface { border: 1px solid #dfe5ee; background: #fff; border-radius: 8px; padding: 20px; min-width: 0; }
-        .print-platform header { display: flex; justify-content: space-between; gap: 16px; align-items: start; margin-bottom: 20px; }
+        .print-platform .surface { border: 1px solid #dfe5ee; background: #fff; border-radius: 8px; padding: 20px; min-width: 0; width: 100%; max-width: 100%; }
+        .print-platform header { display: flex; justify-content: space-between; gap: 16px; align-items: start; margin-bottom: 20px; flex-wrap: wrap; }
         .print-platform h3, .print-platform h4 { margin: 0; color: #172033; }
         .print-platform h3 { font-size: 18px; } .print-platform h4 { font-size: 15px; }
         .print-platform header p { margin: 5px 0 0; color: #687890; font-size: 13px; }
-        .print-platform .primary, .print-platform .secondary, .print-platform .download { min-height: 40px; border-radius: 7px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 750; cursor: pointer; text-decoration: none; }
+        .print-platform .primary, .print-platform .secondary, .print-platform .download { min-height: 44px; border-radius: 7px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 750; cursor: pointer; text-decoration: none; }
         .print-platform .primary { border: 1px solid #f97316; background: #f97316; color: white; }
         .print-platform .secondary, .print-platform .download { border: 1px solid #d6deea; background: white; color: #354258; }
         .print-platform button:disabled { opacity: .5; cursor: not-allowed; }
         .print-platform .actions, .print-platform .pairing-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        .print-platform .actions > *, .print-platform .test-buttons-group > * { margin: 4px; }
         .print-platform .status-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid #e1e7ef; margin-bottom: 20px; }
         .print-platform .sync-notice { display: flex; align-items: start; gap: 9px; padding: 10px 12px; margin: -8px 0 18px; background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; font-size: 12px; font-weight: 700; }
         .print-platform .local-access-notice { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 14px; margin-bottom: 18px; border: 1px solid #bae6fd; background: #f0f9ff; color: #0c4a6e; }
@@ -2190,13 +2770,17 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
         .print-platform .local-access-notice strong { font-size: 13px; }
         .print-platform .local-access-notice span, .print-platform .local-access-notice small { font-size: 12px; line-height: 1.45; }
         .print-platform .local-access-notice a { color: inherit; font-weight: 800; }
-        .print-platform .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; }
-        .print-platform .form-grid.compact { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }
-        .print-platform .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-        .print-platform input, .print-platform select, .print-platform textarea { width: 100%; min-height: 40px; border: 1px solid #d6deea; border-radius: 7px; padding: 8px 10px; background: white; color: #172033; font: inherit; box-sizing: border-box; }
+        .print-platform .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; width: 100%; min-width: 0; }
+        .print-platform .form-grid.compact { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; width: 100%; min-width: 0; }
+        .print-platform .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; width: 100%; }
+        .print-platform .nice-select-trigger { min-height: 44px; }
+        .print-platform input, .print-platform select, .print-platform textarea { width: 100%; min-width: 0; min-height: 44px; border: 1px solid #d6deea; border-radius: 7px; padding: 8px 10px; background: white; color: #172033; font: inherit; box-sizing: border-box; }
+        .print-platform .hw-id-input { overflow-wrap: anywhere; word-break: break-word; font-family: monospace; font-size: 13px; }
+        .print-platform .hw-sdk-note { font-size: 12px; color: #64748b; line-height: 1.45; padding: 8px 0; overflow-wrap: anywhere; word-break: break-word; }
+        .print-platform .action-touch { width: 100%; min-height: 44px; }
         .print-platform input:focus, .print-platform select:focus, .print-platform textarea:focus { outline: 2px solid #fed7aa; border-color: #f97316; }
-        .print-platform .check { display: inline-flex; align-items: center; gap: 8px; color: #46556b; font-size: 13px; font-weight: 650; }
-        .print-platform .check input { width: 16px; min-height: 16px; accent-color: #f97316; }
+        .print-platform .check { display: inline-flex; align-items: center; gap: 8px; color: #46556b; font-size: 13px; font-weight: 650; min-height: 44px; }
+        .print-platform .check input { width: 18px; min-height: 18px; accent-color: #f97316; }
         .print-platform .pairing-row { border-top: 1px solid #e5eaf1; padding-top: 18px; margin-top: 18px; }
         .print-platform .pair-code { max-width: 150px; text-align: center; font-size: 18px; font-weight: 800; letter-spacing: 1px; }
         .print-platform .table-wrap { overflow: auto; border: 1px solid #e1e7ef; margin-top: 18px; }
@@ -2208,26 +2792,38 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
         .print-platform .queue-actions { display: flex; gap: 5px; flex-wrap: wrap; }
         .print-platform .queue-actions button { border: 1px solid #d6deea; background: white; color: #40506a; padding: 5px 7px; border-radius: 5px; cursor: pointer; font-size: 11px; font-weight: 750; }
         .print-platform .empty { text-align: center; color: #8390a3; padding: 25px; }
-        .print-platform .profile-list, .print-platform .route-list { display: flex; flex-direction: column; gap: 12px; }
-        .print-platform .profile, .print-platform .route { border-top: 1px solid #e1e7ef; padding: 16px 0 4px; }
+        .print-platform .profile-list, .print-platform .route-list { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+        .print-platform .profile, .print-platform .route { border-top: 1px solid #e1e7ef; padding: 16px 0 4px; min-width: 0; }
         .print-platform .profile:first-child, .print-platform .route:first-child { border-top: 0; padding-top: 0; }
         .print-platform .profile-head, .print-platform .route-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
-        .print-platform .profile-head > input, .print-platform .route-head > input { border: 0; border-bottom: 1px solid transparent; border-radius: 0; min-height: 34px; padding: 3px; font-size: 15px; font-weight: 800; }
+        .print-platform .profile-head > input, .print-platform .route-head > input { border: 0; border-bottom: 1px solid transparent; border-radius: 0; min-height: 44px; padding: 3px; font-size: 15px; font-weight: 800; }
         .print-platform .profile-head > input:focus, .print-platform .route-head > input:focus { outline: 0; border-bottom-color: #f97316; }
         .print-platform .format-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 6px; background: #eaf8f1; color: #059669; flex: 0 0 auto; }
         .print-platform .format-icon.regular { background: #eef4ff; color: #2563eb; }
         .print-platform .format-label { font-size: 10px; font-weight: 850; color: #65758c; background: #f0f3f7; padding: 5px 7px; border-radius: 5px; }
-        .print-platform .icon { width: 34px; height: 34px; border: 0; background: transparent; color: #dc2626; cursor: pointer; display: grid; place-items: center; flex: 0 0 auto; }
-        .print-platform .document-toggles { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 14px; }
-        .print-platform .document-toggles .test { margin-left: auto; min-height: 34px; }
+        .print-platform .icon { width: 44px; height: 44px; border: 0; background: transparent; color: #dc2626; cursor: pointer; display: grid; place-items: center; flex: 0 0 auto; }
+        .print-platform .document-toggles { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; min-width: 0; }
+        .print-platform .test-buttons-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; max-width: 100%; }
+        .print-platform .document-toggles .test { min-height: 44px; }
+        .print-platform .printer-status-inline { margin-top: 10px; padding: 10px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 700; overflow-wrap: anywhere; word-break: break-word; }
+        .print-platform .printer-status-inline.ok { background: #f0fdf4; border: 1px solid #bbf7d0; color: #15803d; }
+        .print-platform .printer-status-inline.warn { background: #fffbeb; border: 1px solid #fde68a; color: #b45309; }
+        .print-platform .discovery-picker { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+        .print-platform .discovery-list { display: flex; flex-direction: column; gap: 8px; max-height: 70vh; max-height: 70dvh; overflow-y: auto; }
+        .print-platform .discovery-item { width: 100%; min-height: 44px; text-align: left; padding: 12px 14px; border: 1px solid #dfe5ee; border-radius: 8px; background: #f8fafc; cursor: pointer; display: flex; flex-direction: column; gap: 4px; color: #172033; }
+        .print-platform .discovery-item:hover { border-color: #f97316; background: #fff7ed; }
+        .print-platform .discovery-item strong { font-size: 14px; color: #0f172a; }
+        .print-platform .hw-id-text { font-size: 12px; color: #64748b; overflow-wrap: anywhere; word-break: break-word; }
+        .print-platform .discovery-empty { padding: 18px; text-align: center; font-size: 13px; color: #64748b; background: #f8fafc; border-radius: 8px; }
+        .print-platform .discovery-empty.error { color: #b91c1c; background: #fef2f2; }
         .print-platform .profile-template-overrides { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 12px; }
         .print-platform .template-override { border: 1px solid #e1e7ef; border-radius: 10px; background: #f8fafc; overflow: hidden; }
-        .print-platform .override-toggle { width: 100%; border: 0; background: transparent; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #243044; font-weight: 800; cursor: pointer; }
+        .print-platform .override-toggle { width: 100%; min-height: 44px; border: 0; background: transparent; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #243044; font-weight: 800; cursor: pointer; }
         .print-platform .override-body { padding: 12px; border-top: 1px solid #e1e7ef; display: flex; flex-direction: column; gap: 12px; background: white; }
         .print-platform .pill { display: inline-flex; align-items: center; justify-content: center; min-width: 58px; border-radius: 999px; padding: 4px 8px; font-size: 11px; font-weight: 850; color: #60708a; background: #e2e8f0; }
         .print-platform .pill.on { color: #9a3412; background: #ffedd5; }
         .print-platform .compact-toggles { margin-top: 0; }
-        .print-platform .profile-destination { color: #60708a; font-size: 12px; font-weight: 700; }
+        .print-platform .profile-destination { color: #60708a; font-size: 12px; font-weight: 700; overflow-wrap: anywhere; word-break: break-word; min-width: 0; }
         .print-platform .defaults-row { display: grid; grid-template-columns: repeat(2, minmax(0, 260px)); gap: 12px; margin-bottom: 18px; }
         .print-platform .assignment-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
         .print-platform .assignment { border: 1px solid #dfe5ee; padding: 16px; min-width: 0; }
@@ -2243,17 +2839,23 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
         .print-platform .platform-toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); background: #172033; color: white; padding: 11px 18px; border-radius: 7px; z-index: 1000; font-weight: 700; box-shadow: 0 10px 28px rgba(15,23,42,.24); max-width: calc(100vw - 30px); }
         @media (max-width: 1100px) {
           .print-platform .status-grid { grid-template-columns: 1fr 1fr; }
-          .print-platform .form-grid.compact { grid-template-columns: 1fr 1fr; }
           .print-platform .assignment-list { grid-template-columns: 1fr; }
         }
         @media (max-width: 700px) {
           .print-platform .surface { padding: 14px; }
           .print-platform .platform-toolbar, .print-platform header { align-items: stretch; }
           .print-platform .platform-toolbar .primary { margin-left: 0; width: 100%; }
-          .print-platform .status-grid, .print-platform .form-grid, .print-platform .form-grid.compact, .print-platform .defaults-row { grid-template-columns: 1fr; }
+          .print-platform .status-grid, .print-platform .defaults-row { grid-template-columns: 1fr; }
           .print-platform .local-access-notice { grid-template-columns: auto minmax(0, 1fr); }
           .print-platform .local-access-notice .primary { grid-column: 1 / -1; width: 100%; }
           .print-platform .platform-tabs button span { display: none; }
+        }
+        @media (max-width: 520px) {
+          .print-platform .form-grid, .print-platform .form-grid.compact { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 480px) {
+          .print-platform .actions, .print-platform .test-buttons-group { width: 100%; margin-left: 0; }
+          .print-platform .actions > *, .print-platform .test-buttons-group > * { width: 100%; margin: 4px 0; }
         }
       `}</style>
     </div>

@@ -60,7 +60,10 @@ function getSafePdfSymbol(sym) {
 async function imgToBase64(url) {
   if (!url) return null;
   try {
-    const resp = await fetch(url, { signal: AbortSignal.timeout?.(5000) });
+    const timeoutSignal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(5000)
+      : undefined;
+    const resp = await fetch(url, timeoutSignal ? { signal: timeoutSignal } : undefined);
     const blob = await resp.blob();
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
