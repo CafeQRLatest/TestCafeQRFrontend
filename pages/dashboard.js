@@ -226,7 +226,22 @@ function Dashboard() {
   const wallFrom = useDebounced(dateFrom, 350);
   const wallTo   = useDebounced(dateTo, 350);
 
-  const applyPreset = p => { const [f, t] = p.range(getBusinessNow(timezone)); setDateFrom(f); setDateTo(t); };
+  /* A chosen preset (Today, Yesterday…) stays "live": it is recomputed when the branch timezone
+     resolves/changes (the first render may run before it is known) and when the branch day rolls over. */
+  const [presetKey, setPresetKey] = useState('today');
+  const applyPreset = p => { const [f, t] = p.range(getBusinessNow(timezone)); setPresetKey(p.key); setDateFrom(f); setDateTo(t); };
+  useEffect(() => {
+    if (!presetKey) return undefined;
+    const sync = () => {
+      const p = PRESETS.find(x => x.key === presetKey);
+      if (!p) return;
+      const [f, t] = p.range(getBusinessNow(timezone));
+      setDateFrom(f); setDateTo(t);
+    };
+    sync();
+    const id = setInterval(sync, 60000);
+    return () => clearInterval(id);
+  }, [presetKey, timezone]);
   const activePreset = useMemo(() => {
     const now = getBusinessNow(timezone);
     return PRESETS.find(p => { const [f, t] = p.range(now); return f === dateFrom && t === dateTo; })?.key || null;
@@ -364,11 +379,11 @@ function Dashboard() {
 
           <div className="db-date-center">
             <div className="db-dt-wrap">
-              <PremiumDateTimePicker value={dateFrom} onChange={v => setDateFrom(v)} themeColor={themeColor} />
+              <PremiumDateTimePicker value={dateFrom} onChange={v => { setPresetKey(null); setDateFrom(v); }} themeColor={themeColor} />
             </div>
             <span className="db-dt-sep">→</span>
             <div className="db-dt-wrap">
-              <PremiumDateTimePicker value={dateTo} onChange={v => setDateTo(v)} themeColor={themeColor} />
+              <PremiumDateTimePicker value={dateTo} onChange={v => { setPresetKey(null); setDateTo(v); }} themeColor={themeColor} />
             </div>
           </div>
 

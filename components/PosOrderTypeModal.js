@@ -410,12 +410,10 @@ function LiveOrderBoardView({
             const isThisOrderBusy = Boolean(actionBusy && String(actionBusy).startsWith(orderBusyPrefix));
             const isBillBusy = actionBusy === `${order.id}:bill`;
             const isKotBusy = actionBusy === `${order.id}:kot`;
-            const isInvoiceBusy = actionBusy === `${order.id}:invoice`;
             const isEditBusy = actionBusy === `${order.id}:edit`;
 
             const hasBilled = isBilled || Boolean(clickedActions[order.id]?.bill);
             const hasKot = Boolean(clickedActions[order.id]?.kot);
-            const hasInvoice = Boolean(clickedActions[order.id]?.invoice);
             const hasEdited = Boolean(clickedActions[order.id]?.edit);
 
             const tokenNo = order.dailyBillNo || order.orderNo || order.order_no || String(order.id).slice(0, 8);
@@ -427,7 +425,7 @@ function LiveOrderBoardView({
             const canChangeTable = Boolean(onChangeTable) && !['COMPLETED', 'CANCELLED', 'VOID'].includes(s);
             const showPrint = canPrintOrder !== false;
             const canChangeType = Boolean(onChangeOrderType) && !['COMPLETED', 'CANCELLED', 'VOID', 'MERGED'].includes(s);
-            const toolCount = (showPrint ? 2 : 0) + 2 + (canChangeType ? 1 : 0) + (canCancelOrder ? 1 : 0);
+            const toolCount = (showPrint ? 2 : 0) + 1 + (canCancelOrder ? 1 : 0);
             const hasMeta = Boolean(order.customerPhone || order.customerName || order.deliveryAddress);
             const note = order.notes || order.remarks || order.specialInstructions;
 
@@ -448,10 +446,24 @@ function LiveOrderBoardView({
                         : (s === 'KITCHEN' ? 'Ordered' : String(order.orderStatus || 'Ordered').replace(/_/g, ' ').toLowerCase())}
                     </span>
                   </div>
-                  <span className="lob-time">
-                    <FaClock size={9} />
-                    {formatOrderTime(order.orderDate || order.order_date || order.createdAt || order.updatedAt, timezone)}
-                  </span>
+                  <div className="lob-head-right">
+                    {canChangeType && (
+                      <button
+                        type="button"
+                        className="lob-type-btn"
+                        disabled={isThisOrderBusy}
+                        title="Change Order Type (Dine-in / Takeaway / Delivery)"
+                        onClick={(e) => { e.stopPropagation(); onChangeOrderType(order); }}
+                      >
+                        <FaExchangeAlt size={9} />
+                        <span>Type</span>
+                      </button>
+                    )}
+                    <span className="lob-time">
+                      <FaClock size={9} />
+                      {formatOrderTime(order.orderDate || order.order_date || order.createdAt || order.updatedAt, timezone)}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Tables: one chip per table so merged tables stay readable */}
@@ -551,28 +563,6 @@ function LiveOrderBoardView({
                       />
                     )}
                     <CardToolBtn
-                      tone="violet"
-                      icon={FaFileInvoice}
-                      label="Invoice"
-                      busyLabel="PDF…"
-                      doneLabel="Saved"
-                      busy={isInvoiceBusy}
-                      done={hasInvoice}
-                      disabled={isThisOrderBusy}
-                      title={isInvoiceBusy ? 'Downloading Invoice...' : (hasInvoice ? 'Invoice downloaded (Click to re-download)' : 'Download Invoice PDF')}
-                      onClick={async () => {
-                        if (onDownloadInvoice) {
-                          await onDownloadInvoice(order);
-                        } else {
-                          try {
-                            await downloadInvoicePdf(order);
-                          } catch (e) {
-                            console.error(e);
-                          }
-                        }
-                      }}
-                    />
-                    <CardToolBtn
                       tone="teal"
                       icon={FaEdit}
                       label="Edit"
@@ -584,16 +574,6 @@ function LiveOrderBoardView({
                       title={isEditBusy ? 'Opening editor...' : (hasEdited ? 'Order edited (Click to edit again)' : 'Edit Order')}
                       onClick={() => onEditOrder && onEditOrder(order)}
                     />
-                    {canChangeType && (
-                      <CardToolBtn
-                        tone="sky"
-                        icon={FaExchangeAlt}
-                        label="Type"
-                        disabled={isThisOrderBusy}
-                        title="Change Order Type (Dine-in / Takeaway / Delivery)"
-                        onClick={() => onChangeOrderType(order)}
-                      />
-                    )}
                     {canCancelOrder && (
                       <CardToolBtn
                         tone="rose"
@@ -3158,7 +3138,7 @@ export default function PosOrderTypeModal({
                 )}
               </div>
               <div style={{ padding: '12px 20px', borderTop: '1px solid #f1f5f9', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button type="button" disabled={changeTypeBusy} onClick={closeChangeType} style={{ padding: '9px 16px', borderRadius: 10, border: '1px solid #e2e8f0', background: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>
+                <button type="button" disabled={changeTypeBusy} onClick={closeChangeType} style={{ padding: '9px 16px', borderRadius: 10, border: '1px solid #e2e8f0', background: '#fff', color: '#334155', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>
                   Cancel
                 </button>
                 <button
@@ -3676,6 +3656,16 @@ export default function PosOrderTypeModal({
           font-variant-numeric: tabular-nums;
         }
         .lob-time svg { color: var(--accent); opacity: 0.8; }
+        .lob-head-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+        .lob-type-btn {
+          display: inline-flex; align-items: center; gap: 4px;
+          padding: 3px 9px; border-radius: 999px;
+          border: 1px solid #bae6fd; background: #f0f9ff; color: #0369a1;
+          font-size: 10.5px; font-weight: 700; font-family: inherit; cursor: pointer;
+          transition: background 0.2s, transform 0.2s;
+        }
+        .lob-type-btn:hover:not(:disabled) { background: #e0f2fe; transform: translateY(-1px); }
+        .lob-type-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
         .lob-tables {
           display: flex;
@@ -3823,20 +3813,20 @@ export default function PosOrderTypeModal({
           flex-direction: column;
           align-items: center;
           justify-content: center;
-          gap: 2px;
-          height: 44px;
-          padding: 0 2px;
-          border-radius: 11px;
-          border: 1px solid #eef2f7;
+          gap: 3px;
+          height: 54px;
+          padding: 0 4px;
+          border-radius: 12px;
+          border: 1px solid #e2e8f0;
           background: #ffffff;
-          color: #64748b;
+          color: #475569;
           font-family: inherit;
-          font-size: 10.5px;
+          font-size: 12px;
           font-weight: 600;
           cursor: pointer;
           transition: background 0.3s var(--ease), color 0.3s var(--ease), transform 0.3s var(--ease), box-shadow 0.3s var(--ease);
         }
-        .lob-tool svg { box-sizing: content-box; padding: 4px; border-radius: 50%; background: var(--tbg); color: var(--tfg); flex-shrink: 0; opacity: 1; transition: transform 0.3s var(--ease); }
+        .lob-tool svg { box-sizing: content-box; width: 15px; height: 15px; padding: 5px; border-radius: 50%; background: var(--tbg); color: var(--tfg); flex-shrink: 0; opacity: 1; transition: transform 0.3s var(--ease); }
         .lob-tool:hover:not(:disabled) {
           background: var(--tbg);
           color: var(--tfg);
@@ -3887,11 +3877,12 @@ export default function PosOrderTypeModal({
 
         /* Self-adapting card: reacts to its own width, not the screen */
         @container (max-width: 250px) {
-          .lob-tool { font-size: 10px; }
+          .lob-tool { font-size: 11px; height: 50px; }
+          .lob-tool svg { width: 13px; height: 13px; padding: 4px; }
           .lob-foot { flex-wrap: wrap; }
         }
         @container (min-width: 340px) {
-          .lob-tool { flex-direction: row; gap: 5px; height: 34px; font-size: 11px; }
+          .lob-tool { flex-direction: row; gap: 6px; height: 46px; font-size: 12.5px; }
           .lob-items { max-height: 120px; }
         }
 
@@ -3900,8 +3891,8 @@ export default function PosOrderTypeModal({
 
         /* Touch devices: bigger targets */
         @media (pointer: coarse) {
-          .lob-tool { min-height: 44px; }
-          .lob-settle { height: 44px; }
+          .lob-tool { min-height: 50px; }
+          .lob-settle { height: 46px; }
           .tbs-tile { height: 42px; }
           .tbs-floor, .tbs-combine-btn { min-height: 34px; }
         }

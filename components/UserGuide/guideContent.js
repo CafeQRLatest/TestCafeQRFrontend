@@ -48,7 +48,7 @@ export const GUIDES = [
     steps: [
       { heading: 'Your starting point', body: 'The Business Suite lists every area you have access to. Tap a tile to open it.', target: '.card-grid' },
       { heading: 'Search', body: 'Use the search box to jump straight to a screen by name.', target: '.super-search-wrapper' },
-      { heading: 'Missing something?', body: 'You only see screens your role is allowed to use, and modules switched on in Configuration. Ask the owner if you need more access.', target: '.sidebar-desktop' },
+      { heading: 'Missing something?', body: 'You only see screens your role is allowed to use, and modules switched on in Configuration. Ask the owner if you need more access.', target: '.sidebar-desktop, .hamburger-btn' },
     ],
   },
   {
@@ -166,7 +166,7 @@ export function genericGuide(pageTitle) {
     id: 'generic',
     title: name,
     steps: [
-      { heading: `Welcome to ${name}`, body: 'Use the menu on the left to move between screens. Your role decides which ones you can see.', target: '.sidebar-desktop' },
+      { heading: `Welcome to ${name}`, body: 'Use the menu on the left to move between screens. Your role decides which ones you can see.', target: '.sidebar-desktop, .hamburger-btn' },
       { heading: 'Search and filter', body: 'Where a list is shown, use the search box and filters at the top to find records quickly.', target: 'input[type="search"], input[placeholder*="Search" i]' },
       { heading: 'Need this again?', body: 'Tap the ? button at the bottom right at any time to reopen this guide.', target: '.ug-fab' },
     ],

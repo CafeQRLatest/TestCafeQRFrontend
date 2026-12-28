@@ -301,7 +301,7 @@ export default function SalesHistoryPage() {
   const [branches, setBranches] = useState([]);
 
   // View Mode state: Table vs Board
-  const [viewMode, setViewMode] = useState('table'); // 'table' | 'board'
+  const [viewMode, setViewMode] = useState('board'); // 'table' | 'board' (board is the default)
 
   useEffect(() => {
     if (typeof window !== 'undefined') {

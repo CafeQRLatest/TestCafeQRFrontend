@@ -195,6 +195,7 @@ export default function PnLReportView({
   const grossSales = rawGrossSales;
   const netSales = grossSales - discounts;
   const cogs = Number(pnl.cogsPurchases || 0);
+  const purchases = Number(pnl.purchasesTotal || 0);
   const expenses = Number(pnl.operatingExpenses || 0);
   const grossMargin = netSales - cogs;
   const netProfit = grossMargin - expenses;
@@ -209,7 +210,8 @@ export default function PnLReportView({
     ['Discounts', discounts],
     ['Net Sales', netSales],
     config?.taxEnabled !== false ? ['Output Tax', outputTax] : null,
-    ['COGS / Purchases', cogs],
+    ['COGS', cogs],
+    ['Purchases (memo, not in profit)', purchases],
     ['Operating Expenses', expenses],
     ['Net Profit', netProfit],
     ['Receivable Balance', creditOutstanding],
@@ -241,7 +243,7 @@ export default function PnLReportView({
       </div>
 
       <div className="rpt-pnl-note">
-        Profit & Loss is calculated from accounting journals, so expenses, purchases, COGS, inventory adjustments, and reversals are included.
+        Net profit = Net Sales − COGS (cost of stock sold) − Operating Expenses. Purchases are shown as a memo line and are not deducted, because stock you buy is an asset until it is sold.
       </div>
 
       <div className="rpt-pnl-container">
@@ -319,12 +321,25 @@ export default function PnLReportView({
               <div className="rpt-pnl-badge minus">-</div>
               <div className="rpt-pnl-step-body">
                 <div className="rpt-pnl-step-title-row">
-                  <span className="rpt-pnl-step-title">COGS / Purchases</span>
-                  <InfoTooltip id="cogs" text="COGS / Purchases: Cost of raw ingredients, stock, and inventory consumed or purchased." />
+                  <span className="rpt-pnl-step-title">COGS</span>
+                  <InfoTooltip id="cogs" text="COGS: Cost of the stock and ingredients actually sold or used in this period. Stock you bought but have not sold yet is not counted here; see the Purchases line below." />
                 </div>
-                <div className="rpt-pnl-step-sub">Cost of raw ingredients, stock, & inventory used</div>
+                <div className="rpt-pnl-step-sub">Cost of stock sold or used (not purchases)</div>
               </div>
               <div className="rpt-pnl-step-val text-orange">-{SYM}{fmt(cogs)}</div>
+            </div>
+
+            {/* Purchases (memo, not part of profit) */}
+            <div className="rpt-pnl-step memo" style={{ marginTop: 8 }}>
+              <div className="rpt-pnl-badge memo">i</div>
+              <div className="rpt-pnl-step-body">
+                <div className="rpt-pnl-step-title-row">
+                  <span className="rpt-pnl-step-title">Purchases (memo)</span>
+                  <InfoTooltip id="purchases" text="Purchases: Total of confirmed/completed purchase orders dated in this period. Memo only, not deducted from profit: bought stock is an asset and reaches profit as COGS when sold." />
+                </div>
+                <div className="rpt-pnl-step-sub">Purchase orders in this period, not deducted from profit</div>
+              </div>
+              <div className="rpt-pnl-step-val text-slate">{SYM}{fmt(purchases)}</div>
             </div>
 
             <div className="rpt-pnl-connector equal"><span className="connector-icon">=</span></div>
@@ -514,6 +529,9 @@ export default function PnLReportView({
         .rpt-pnl-badge.plus { background: #ecfdf5; color: #10b981; border: 1px solid #a7f3d0; }
         .rpt-pnl-badge.minus { background: #fdf2f8; color: #ec4899; border: 1px solid #fbcfe8; }
         .rpt-pnl-badge.equal { background: #eff6ff; color: #3b82f6; border: 1px solid #bfdbfe; }
+        .rpt-pnl-badge.memo { background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; font-style: italic; }
+        .rpt-pnl-step.memo { border-style: dashed; border-color: #cbd5e1; }
+        .rpt-pnl-step-val.text-slate { color: #475569; }
         .rpt-pnl-badge.star { background: #fef3c7; color: #d97706; border: 1px solid #fde68a; }
 
         .rpt-pnl-step-body { display: flex; flex-direction: column; flex: 1; }

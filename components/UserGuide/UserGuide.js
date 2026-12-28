@@ -7,6 +7,7 @@ const CARD_W = 340;
 const GAP = 14;      // space between the highlighted element and the popover
 const PAD = 6;       // breathing room around the highlighted element
 const EDGE = 12;     // minimum distance from the viewport edge
+const MOBILE_MAX = 640; // below this width the dialog becomes a full-width sheet
 const TOP_OFFSET = 72; // clears the app header when the dialog sits at the top of the screen
 
 function seenKey(userKey, guideId) {
@@ -28,7 +29,9 @@ function findTarget(selector) {
   try { nodes = document.querySelectorAll(selector); } catch { return null; }
   for (const el of nodes) {
     const r = el.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0 && !el.closest('.ug-card')) return el;
+    // Skip anything off to the side (e.g. a slide-out cart drawer on phones); it can't be pointed at.
+    const onScreenX = r.right > 24 && r.left < window.innerWidth - 24;
+    if (r.width > 0 && r.height > 0 && onScreenX && !el.closest('.ug-card')) return el;
   }
   return null;
 }
@@ -64,9 +67,17 @@ function blockerStyles(rect, vw, vh) {
  * Put the popover next to the target: below, above, right, then left, whichever fits.
  * Returns the popover position and where the arrow sits on the side facing the target.
  */
-function placeCard(rect, cardW, cardH, vw, vh) {
+function placeCard(rect, cardW, cardH, vw, vh, mobile) {
   const t = rect.top - PAD; const l = rect.left - PAD;
   const w = rect.width + PAD * 2; const h = rect.height + PAD * 2;
+  if (mobile) {
+    // Phones: full-width sheet. Bottom of the screen by default (thumb reach); the top only if the
+    // highlighted element is too low for that and there is room above it.
+    const roomBelow = vh - (t + h) - GAP - EDGE;
+    const roomAbove = t - GAP - TOP_OFFSET;
+    const atTop = roomBelow < cardH && roomAbove >= cardH;
+    return { side: 'inside', left: EDGE, top: atTop ? TOP_OFFSET : Math.max(EDGE, vh - cardH - EDGE), arrow: 0 };
+  }
   const clampX = (x) => Math.max(EDGE, Math.min(x, vw - cardW - EDGE));
   const clampY = (y) => Math.max(EDGE, Math.min(y, vh - cardH - EDGE));
   const cx = l + w / 2; const cy = t + h / 2;
@@ -177,9 +188,19 @@ export default function UserGuide({ enabled, userKey, pageTitle }) {
       if (scrolledFor.current !== el) {
         scrolledFor.current = el;
         const r = el.getBoundingClientRect();
-        const offscreen = r.top < 80 || r.bottom > window.innerHeight - 80;
-        if (offscreen && r.height < window.innerHeight * 0.6) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        else if (r.top < 0) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        const vh = window.innerHeight;
+        if (window.innerWidth < MOBILE_MAX) {
+          // Phone: the dialog is a sheet along the bottom, so bring the element into the upper part
+          // of the screen (clear of the sticky header).
+          if (r.bottom > vh * 0.5 || r.top < 70) {
+            el.style.scrollMarginTop = '84px';
+            el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+          }
+        } else {
+          const offscreen = r.top < 80 || r.bottom > vh - 80;
+          if (offscreen && r.height < vh * 0.6) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          else if (r.top < 0) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        }
       }
       const next = readRect(el);
       setRect((prev) => (sameRect(prev, next) ? prev : next));
@@ -192,15 +213,16 @@ export default function UserGuide({ enabled, userKey, pageTitle }) {
   // Place the popover once we know its height.
   useLayoutEffect(() => {
     if (!open || !rect || !cardRef.current) { setPos(null); return; }
-    const cardW = Math.min(CARD_W, vp.w - EDGE * 2);
-    const next = placeCard(rect, cardW, cardRef.current.offsetHeight, vp.w, vp.h);
+    const mobile = vp.w < MOBILE_MAX;
+    const cardW = mobile ? vp.w - EDGE * 2 : Math.min(CARD_W, vp.w - EDGE * 2);
+    const next = placeCard(rect, cardW, cardRef.current.offsetHeight, vp.w, vp.h, mobile);
     setPos((prev) => (prev && prev.left === next.left && prev.top === next.top && prev.side === next.side && prev.arrow === next.arrow ? prev : next));
   }, [open, rect, vp, idx]);
 
   if (!enabled) return null;
 
   const spot = !!rect;
-  const cardW = Math.min(CARD_W, vp.w - EDGE * 2);
+  const cardW = vp.w < MOBILE_MAX ? vp.w - EDGE * 2 : Math.min(CARD_W, vp.w - EDGE * 2);
   const cardStyle = spot
     ? { width: cardW, left: pos ? pos.left : -9999, top: pos ? pos.top : -9999, visibility: pos ? 'visible' : 'hidden' }
     : undefined;
@@ -386,7 +408,35 @@ export default function UserGuide({ enabled, userKey, pageTitle }) {
         @keyframes ug-fade { from { opacity: 0; } to { opacity: 1; } }
         @keyframes ug-pop { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
         @keyframes ug-ring { 0%, 100% { outline: 0 solid rgba(249,115,22,.35); } 50% { outline: 6px solid rgba(249,115,22,0); } }
-        @media (max-width: 480px) { .ug-card { padding: 22px 18px 16px; } .ug-card::before { left: 18px; right: 18px; } }
+        .ug-card { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; }
+
+        /* Phones: bigger touch targets, safe-area aware, compact sheet */
+        @media (max-width: 640px) {
+          .ug-fab { width: 48px; height: 48px; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+          .ug-overlay { padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px)); }
+          .ug-card { padding: 18px 16px 14px; border-radius: 18px; }
+          .ug-card::before { left: 16px; right: 16px; }
+          .ug-card.ug-anchored { max-height: 58vh; max-height: 58dvh; padding: 16px 16px 12px; box-shadow: 0 -8px 30px rgba(15,23,42,.35); }
+          .ug-x { width: 40px; height: 40px; top: 8px; right: 8px; font-size: 26px; }
+          .ug-head { margin-bottom: 10px; padding-right: 40px; }
+          .ug-title { font-size: 18px; }
+          .ug-body { font-size: 14px; }
+          .ug-dots { margin: 14px 0 10px; }
+          .ug-check { padding: 10px 12px; margin-bottom: 12px; min-height: 44px; }
+          .ug-check input { width: 20px; height: 20px; }
+          .ug-skip { min-height: 44px; padding: 8px 10px; }
+          .ug-back, .ug-next { min-height: 44px; padding: 10px 20px; }
+        }
+        /* Short screens (phone in landscape): tighten further */
+        @media (max-height: 520px) {
+          .ug-card, .ug-card.ug-anchored { padding: 12px 14px 10px; }
+          .ug-head { margin-bottom: 6px; }
+          .ug-icon { width: 30px; height: 30px; }
+          .ug-title { font-size: 16px; margin-bottom: 4px; }
+          .ug-body { font-size: 13px; line-height: 1.5; }
+          .ug-dots { margin: 10px 0 8px; }
+          .ug-check { margin-bottom: 8px; padding: 6px 10px; min-height: 36px; }
+        }
         @media (prefers-reduced-motion: reduce) { .ug-overlay, .ug-card, .ug-spot { animation: none; transition: none; } }
       `}</style>
     </>

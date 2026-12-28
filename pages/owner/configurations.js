@@ -478,8 +478,8 @@ function ConfigurationsContent() {
     ro_enabled: false, ro_mode: 'automatic', ro_auto_factor: 1.0, ro_manual_limit: 10.0,
     bill_footer: '',
     default_billing_ui_mode: 'board',
-    sales_version: 'v1',
-    pos_v2_enabled: false,
+    sales_version: 'v2',
+    pos_v2_enabled: true,
     pm_pos_product_listing: true,
     pm_discount: true,
     print_logo_bitmap: null, print_logo_cols: null, print_logo_rows: null,
@@ -636,8 +636,8 @@ function ConfigurationsContent() {
             ro_auto_factor: d.roundOffAutoFactor ?? 1.0, ro_manual_limit: d.roundOffManualLimit ?? 10.0,
             bill_footer: d.billFooter || '',
             default_billing_ui_mode: (d.defaultBillingUiMode || 'board').toLowerCase(),
-            sales_version: (d.salesVersion || 'v1').toLowerCase(),
-            pos_v2_enabled: (d.salesVersion || '').toLowerCase() === 'v2',
+            sales_version: (d.salesVersion || 'v2').toLowerCase(),
+            pos_v2_enabled: (d.salesVersion || '').toLowerCase() !== 'v1',
             pm_pos_product_listing: d.posProductListingEnabled !== false,
             pm_discount: d.discountEnabled !== false,
             print_logo_bitmap: d.printLogoBitmap || null,
@@ -889,7 +889,7 @@ function ConfigurationsContent() {
         roundOffAutoFactor: Number(config.ro_auto_factor), roundOffManualLimit: Number(config.ro_manual_limit),
         billFooter: config.bill_footer || '',
         defaultBillingUiMode: config.default_billing_ui_mode || 'board',
-        salesVersion: config.sales_version || 'v1',
+        salesVersion: config.sales_version || 'v2',
         posV2Enabled: config.sales_version === 'v2',
         posProductListingEnabled: config.pm_pos_product_listing !== false,
         discountEnabled: config.pm_discount,
@@ -1283,14 +1283,14 @@ function ConfigurationsContent() {
                   <div className="pos-seg">
                     <button
                       type="button"
-                      className={config.sales_version !== 'v2' ? 'on' : ''}
+                      className={config.sales_version === 'v1' ? 'on' : ''}
                       onClick={() => { set('sales_version', 'v1'); set('pos_v2_enabled', false); }}
                     >
                       Classic
                     </button>
                     <button
                       type="button"
-                      className={config.sales_version === 'v2' ? 'on' : ''}
+                      className={config.sales_version !== 'v1' ? 'on' : ''}
                       onClick={() => { set('sales_version', 'v2'); set('pos_v2_enabled', true); }}
                     >
                       POS V2 + History
