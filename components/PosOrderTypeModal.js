@@ -741,7 +741,18 @@ export default function PosOrderTypeModal({
   };
 
   const [activeType, setActiveType] = useState(() => (isTableConfigOn ? 'TABLE' : 'TAKEAWAY'));
-  const [viewMode, setViewMode] = useState('board'); // Always 'board' by default in New Sales
+  // 'board' until the user picks; the pick is remembered on this device.
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      return localStorage.getItem('cafeqr_new_sale_view_mode') === 'standard' ? 'standard' : 'board';
+    } catch (_) {
+      return 'board';
+    }
+  });
+  const handleToggleViewMode = (mode) => {
+    setViewMode(mode);
+    try { localStorage.setItem('cafeqr_new_sale_view_mode', mode); } catch (_) {}
+  };
   const [hoveredTable, setHoveredTable] = useState(null);
   const [floorFilter, setFloorFilter] = useState('ALL');
 
@@ -2164,14 +2175,14 @@ export default function PosOrderTypeModal({
             <button
               type="button"
               style={viewMode === 'standard' ? S.viewModeBtnActive : S.viewModeBtnInactive}
-              onClick={() => setViewMode('standard')}
+              onClick={() => handleToggleViewMode('standard')}
             >
               Standard
             </button>
             <button
               type="button"
               style={viewMode === 'board' ? S.viewModeBtnActive : S.viewModeBtnInactive}
-              onClick={() => setViewMode('board')}
+              onClick={() => handleToggleViewMode('board')}
             >
               Board
             </button>
