@@ -280,6 +280,7 @@ export default function QRMenuPage() {
         paymentMethod: paymentDetails.paymentMethod || 'CASH',
         razorpayPaymentId: paymentDetails.razorpayPaymentId,
         razorpayOrderId: paymentDetails.razorpayOrderId,
+        razorpaySignature: paymentDetails.razorpaySignature,
         items: cartItems.map(i => ({
           productId: i.id,
           name: i.name,
@@ -367,7 +368,8 @@ export default function QRMenuPage() {
                 paymentStatus: 'PAID',
                 paymentMethod: 'RAZORPAY',
                 razorpayPaymentId: response.razorpay_payment_id,
-                razorpayOrderId: response.razorpay_order_id
+                razorpayOrderId: response.razorpay_order_id,
+                razorpaySignature: response.razorpay_signature
               }, false);
               resolve(true);
             } catch (err) {

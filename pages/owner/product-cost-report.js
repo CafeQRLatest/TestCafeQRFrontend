@@ -204,7 +204,7 @@ function ProductCostReportContent() {
   const hasVariants = rows.some(r => r.variantId);
   // Void rows are part of the Stock In / Out totals; the cards say how much of each total they are.
   const voided = useMemo(() => rows.reduce((t, r) => {
-    if (!String(r.transactionType || '').includes('VOID')) return t;
+    if (r.internalTransfer || !String(r.transactionType || '').includes('VOID')) return t;
     const q = Number(r.quantityChange || 0);
     return q > 0 ? { ...t, in: t.in + q } : { ...t, out: t.out - q };
   }, { in: 0, out: 0 }), [rows]);

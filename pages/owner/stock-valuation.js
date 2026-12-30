@@ -140,10 +140,13 @@ function ValuationContent() {
       const vId = s.variantId ? String(s.variantId).toLowerCase() : null;
 
       // Skip base product snapshot if this product has variant-level snapshots
-      if (!vId && productsWithVariantSnapshots.has(pId)) return;
+      if (!vId && productsWithVariantSnapshots.has(pId) && Number(s.currentQuantity || 0) === 0) return;
 
       const key = vId ? `${pId}_${vId}` : pId;
       const qty = Number(s.currentQuantity || 0);
+      // A snapshot without an id is a recipe item's "can make" quantity: its ingredients already
+      // carry that value, so it must not be valued again.
+      const isDerived = s.id == null;
 
       if (valuationMap.has(key)) {
         const existing = valuationMap.get(key);
@@ -174,7 +177,7 @@ function ValuationContent() {
           isIngredient: isIng,
           currentQuantity: qty,
           unitCost: unitCost,
-          totalValue: qty * unitCost,
+          totalValue: isDerived ? 0 : qty * unitCost,
           uomPrecision: uomPrecisionOf(p),
           unitOfMeasure: p?.uomName || p?.unitOfMeasure || p?.uom || 'units'
         });
