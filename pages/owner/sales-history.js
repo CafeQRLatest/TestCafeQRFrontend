@@ -40,6 +40,8 @@ import PremiumDateTimePicker from '../../components/PremiumDateTimePicker';
 import NiceSelect from '../../components/NiceSelect';
 import { downloadInvoicePdf, generateInvoicePdfDoc } from '../../utils/invoicePdf';
 import { sendWhatsAppBillWithPdf } from '../../utils/whatsappBill';
+import { billRowLabel } from '../../utils/billMerge';
+import MergedBillDetail from '../../components/MergedBillDetail';
 import { toDisplayItems } from '../../utils/printUtils';
 import { formatTzDate, getBusinessNow, businessTimeToUtc } from '../../utils/timezoneUtils';
 import {
@@ -438,6 +440,8 @@ export default function SalesHistoryPage() {
     return () => { active = false; };
   }, [filterBranchId]);
 
+  const [billDetailId, setBillDetailId] = useState(null);
+
   // Load full order details
   const loadFullOrder = async (orderId) => {
     try {
@@ -481,6 +485,7 @@ export default function SalesHistoryPage() {
         to: toUtc,
         q: queryToSend || undefined,
         status: resolvedStatus,
+        groupBills: true,
         orgId: filters.branchId === 'ALL' ? undefined : (filters.branchId || orgId || undefined),
         terminalId: filters.terminalId || undefined,
         page,
@@ -1181,6 +1186,7 @@ export default function SalesHistoryPage() {
                 const date = histOrderTime(order);
                 const items = toDisplayItems(order);
                 const renderKey = histOrderIdentity(order) || `order:${date.getTime()}`;
+                const merged = billRowLabel(order);
                 const tone = histStatusTone(order);
                 const colors = histStatusBadgeColors(tone);
                 const statusBorderColor = getStatusBorderColor(order);
@@ -1191,6 +1197,10 @@ export default function SalesHistoryPage() {
                     key={renderKey}
                     $statusColor={statusBorderColor}
                     onClick={async () => {
+                      if (merged) {
+                        setBillDetailId(order.billGroupId);
+                        return;
+                      }
                       try {
                         const full = await loadFullOrder(order.id);
                         setViewingDoc({ order: full || order, type: 'order' });
@@ -1211,9 +1221,9 @@ export default function SalesHistoryPage() {
                           overflow: 'hidden',
                           textOverflow: 'ellipsis'
                         }}>
-                          {order.orderNo || order.order_no || `#${String(order.id).slice(0, 8)}`}
+                          {merged ? merged.title : (order.orderNo || order.order_no || `#${String(order.id).slice(0, 8)}`)}
                         </span>
-                        {Boolean(order.dailyBillNo && (order.orderNo || order.order_no) && String(order.dailyBillNo) !== String(order.orderNo || order.order_no)) && (
+                        {Boolean(!merged && order.dailyBillNo && (order.orderNo || order.order_no) && String(order.dailyBillNo) !== String(order.orderNo || order.order_no)) && (
                           <span style={{
                             fontSize: 9,
                             fontWeight: 700,
@@ -1290,7 +1300,12 @@ export default function SalesHistoryPage() {
                     })()}
 
                     {/* Row 4: Compact Items List */}
-                    {items.length > 0 && (
+                    {merged && (
+                      <div style={{ fontSize: 10.5, color: '#334155', fontWeight: 600 }}>
+                        {merged.tables} · {merged.note}
+                      </div>
+                    )}
+                    {!merged && items.length > 0 && (
                       <div style={{
                         display: 'flex',
                         flexDirection: 'column',
@@ -1328,12 +1343,17 @@ export default function SalesHistoryPage() {
                         Total Amount
                       </span>
                       <span style={{ fontSize: 13.5, fontWeight: 800, color: '#0f172a' }}>
-                        {money(histOrderTotal(order), sym, currencyDecimals)}
+                        {money(merged ? merged.total : histOrderTotal(order), sym, currencyDecimals)}
                       </span>
                     </div>
 
                     {/* Row 6: Action Buttons Bar */}
-                    {!isCancelled && (
+                    {merged && (
+                      <HistActionBtn type="button" onClick={(e) => { e.stopPropagation(); setBillDetailId(order.billGroupId); }}>
+                        View bill
+                      </HistActionBtn>
+                    )}
+                    {!merged && !isCancelled && (
                       <div
                         style={{
                           display: 'grid',
@@ -1475,6 +1495,7 @@ export default function SalesHistoryPage() {
                     const date = histOrderTime(order);
                     const items = toDisplayItems(order);
                     const renderKey = histOrderIdentity(order) || `order:${date.getTime()}`;
+                    const merged = billRowLabel(order);
                     const tone = histStatusTone(order);
                     const colors = histStatusBadgeColors(tone);
                     const isCancelled = String(order?.orderStatus || order?.order_status || '').toUpperCase() === 'CANCELLED' || String(order?.orderStatus || order?.order_status || '').toUpperCase() === 'VOID';
@@ -1484,6 +1505,10 @@ export default function SalesHistoryPage() {
                         <td>
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                             <HistOrderLink onClick={async () => {
+                              if (merged) {
+                                setBillDetailId(order.billGroupId);
+                                return;
+                              }
                               try {
                                 const full = await loadFullOrder(order.id);
                                 setViewingDoc({ order: full || order, type: 'order' });
@@ -1491,9 +1516,9 @@ export default function SalesHistoryPage() {
                                 setViewingDoc({ order, type: 'order' });
                               }
                             }}>
-                              {order.orderNo || order.order_no || `#${String(order.id).slice(0, 8)}`}
+                              {merged ? merged.title : (order.orderNo || order.order_no || `#${String(order.id).slice(0, 8)}`)}
                             </HistOrderLink>
-                            {Boolean(order.dailyBillNo && (order.orderNo || order.order_no) && String(order.dailyBillNo) !== String(order.orderNo || order.order_no)) && (
+                            {Boolean(!merged && order.dailyBillNo && (order.orderNo || order.order_no) && String(order.dailyBillNo) !== String(order.orderNo || order.order_no)) && (
                               <span style={{
                                 fontSize: 10,
                                 fontWeight: 600,
@@ -1519,8 +1544,8 @@ export default function SalesHistoryPage() {
                           <td><strong>{histCustomerLabel(order)}</strong></td>
                         )}
                         <td><span style={{ fontWeight: 600, color: '#475569' }}>{histFulfillmentLabel(order)}</span></td>
-                        <td><HistItemsPill>{(items || []).length}</HistItemsPill></td>
-                        <td><strong>{money(histOrderTotal(order), sym, currencyDecimals)}</strong></td>
+                        <td>{merged ? <span style={{ fontSize: 11, color: '#475569' }}>{merged.tables} · {merged.note}</span> : <HistItemsPill>{(items || []).length}</HistItemsPill>}</td>
+                        <td><strong>{money(merged ? merged.total : histOrderTotal(order), sym, currencyDecimals)}</strong></td>
                         <td>
                           <HistStatusBadge style={{ background: colors.bg, color: colors.color, borderColor: colors.border }}>
                             {histStatusText(order)}
@@ -1528,7 +1553,10 @@ export default function SalesHistoryPage() {
                         </td>
                         <td style={{ textAlign: 'center' }}>
                           <HistActionGroup>
-                            {!isCancelled && (
+                            {merged && (
+                              <HistActionBtn type="button" onClick={() => setBillDetailId(order.billGroupId)}>View bill</HistActionBtn>
+                            )}
+                            {!merged && !isCancelled && (
                               <>
                                 {canPrintOrder !== false && (
                                   <HistActionBtn type="button" data-guide="orders-print" onClick={() => handlePrintBill(order)} title="Print Bill">
@@ -1622,6 +1650,26 @@ export default function SalesHistoryPage() {
           )}
 
         </HistoryShell>
+
+        {billDetailId && (
+          <MergedBillDetail
+            billGroupId={billDetailId}
+            money={(value) => money(value, sym, currencyDecimals)}
+            onClose={() => setBillDetailId(null)}
+            actions={() => [
+              canPrintOrder !== false && { label: 'Print', onClick: (member) => handlePrintBill(member) },
+              { label: 'Invoice', onClick: async (member) => {
+                try {
+                  await downloadInvoicePdf(member);
+                } catch (err) {
+                  notify('error', 'Failed to generate invoice: ' + (err.message || 'Unknown error'));
+                }
+              } },
+              { label: 'Edit', onClick: (member) => { setBillDetailId(null); setEditingOrder(member); } },
+              canCancelOrder && { label: 'Cancel order', onClick: (member) => { setBillDetailId(null); setCancelReason(''); setCancelOrder(member); } },
+            ].filter(Boolean)}
+          />
+        )}
 
         {/* Document Viewer Popup */}
         {viewingDoc && (

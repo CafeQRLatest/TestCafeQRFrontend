@@ -5,6 +5,8 @@ import { FaTimes, FaSearch, FaReceipt, FaSpinner, FaChevronRight, FaCalendarAlt,
 import usePosSalesHistory from '../hooks/usePosSalesHistory';
 import { useAuth } from '../../../context/AuthContext';
 import { formatTzDate } from '../../../utils/timezoneUtils';
+import { billRowLabel } from '../../../utils/billMerge';
+import MergedBillDetail from '../../MergedBillDetail';
 
 const ModalBackdrop = styled.div`
   position: fixed;
@@ -256,6 +258,8 @@ export default function PosSalesHistoryModal({ open, onClose, currencySym = '', 
     searchHistoryDebounced({ q: val });
   };
 
+  const [billDetailId, setBillDetailId] = useState(null);
+
   if (!open) return null;
 
   return (
@@ -305,10 +309,19 @@ export default function PosSalesHistoryModal({ open, onClose, currencySym = '', 
                 </tr>
               </thead>
               <tbody>
-                {orders.map((ord) => (
-                  <tr key={ord.orderId}>
+                {orders.map((ord) => {
+                  const merged = billRowLabel(ord);
+                  return (
+                  <tr
+                    key={ord.orderId}
+                    onClick={merged ? () => setBillDetailId(ord.billGroupId) : undefined}
+                    style={merged ? { cursor: 'pointer' } : undefined}
+                  >
                     <td style={{ fontWeight: 600, color: '#0f172a' }}>
-                      {ord.orderNo}
+                      {merged ? merged.title : ord.orderNo}
+                      {merged && (
+                        <div style={{ color: '#64748b', fontSize: '0.72rem', fontWeight: 400 }}>{merged.tables} · {merged.note}</div>
+                      )}
                       <div className="mobile-only-date" style={{ color: '#64748b', fontSize: '0.72rem', fontWeight: 400 }}>
                         {ord.orderDate ? formatTzDate(ord.orderDate, timezone, { format: 'time' }) : ''}
                       </div>
@@ -326,12 +339,23 @@ export default function PosSalesHistoryModal({ open, onClose, currencySym = '', 
                     <td className="col-optional">{ord.paymentMethod || 'Cash'}</td>
                     <td className="col-optional">{ord.itemCount || 1}</td>
                     <td style={{ textAlign: 'right', fontWeight: 600, color: '#0f172a' }}>
-                      {currencySym}{Number(ord.grandTotal || 0).toFixed(currencyDecimals)}
+                      {currencySym}{Number((merged ? merged.total : ord.grandTotal) || 0).toFixed(currencyDecimals)}
                     </td>
                     <td>
                       <StatusBadge $status={ord.status}>{ord.status}</StatusBadge>
                     </td>
-                    {onPrint && canPrintOrder !== false && (
+                    {onPrint && canPrintOrder !== false && merged && (
+                      <td style={{ textAlign: 'center' }}>
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setBillDetailId(ord.billGroupId); }}
+                          style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 6, padding: '4px 8px', cursor: 'pointer', fontSize: '0.7rem', color: '#0ea5e9' }}
+                        >
+                          View
+                        </button>
+                      </td>
+                    )}
+                    {onPrint && canPrintOrder !== false && !merged && (
                       <td style={{ textAlign: 'center' }}>
                         <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
                           <button
@@ -362,7 +386,8 @@ export default function PosSalesHistoryModal({ open, onClose, currencySym = '', 
                       </td>
                     )}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </Table>
           )}
@@ -380,6 +405,22 @@ export default function PosSalesHistoryModal({ open, onClose, currencySym = '', 
           </LoadMoreBtn>
         )}
       </ModalPanel>
+      {billDetailId && (
+        // Clicks inside the detail must not reach the backdrop, which closes the history.
+        <div onClick={(e) => e.stopPropagation()}>
+          <MergedBillDetail
+            billGroupId={billDetailId}
+            money={(value) => `${currencySym}${Number(value || 0).toFixed(currencyDecimals)}`}
+            onClose={() => setBillDetailId(null)}
+            actions={() => (onPrint && canPrintOrder !== false
+              ? [
+                { label: 'Print bill', onClick: (member) => onPrint({ id: member.id, orderNo: member.orderNo }, 'bill') },
+                { label: 'Print KOT', onClick: (member) => onPrint({ id: member.id, orderNo: member.orderNo }, 'kot') },
+              ]
+              : [])}
+          />
+        </div>
+      )}
     </ModalBackdrop>
   );
 }

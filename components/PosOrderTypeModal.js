@@ -46,6 +46,11 @@ import api from '../utils/api';
 import { autoOpenCashDrawerAfterSettle, CASH_DRAWER_TRIGGERS } from '../utils/cashDrawer';
 import CashDrawerButton from './CashDrawerButton';
 import { isMergeCandidate } from '../utils/mergeableOrders';
+import BillMergePanel from './BillMergePanel';
+import { isBillCandidate, isBillMergeAvailable, getBillCandidates, buildBillDialogOrder, buildBillSettlePayload } from '../utils/billMerge';
+import { getQueuedOperations } from '../utils/offlineStore';
+import { buildCombinedBillOrder } from '../utils/combinedBill';
+import { previewBill, settleBill, printBill } from '../utils/billApi';
 import { useAuth } from '../context/AuthContext';
 import { getTakeawayLabel } from '../utils/businessTerms';
 import { useNotification } from '../context/NotificationContext';
@@ -334,6 +339,7 @@ function LiveOrderBoardView({
   onDownloadInvoice,
   onUpdateStatus,
   onSettleOrder,
+  onMergeBill = null,
   onEditOrder,
   onCancelOrder,
   onChangeTable,
@@ -598,6 +604,18 @@ function LiveOrderBoardView({
                       <span>Settle Payment</span>
                     </button>
                   )}
+                  {canSettlePayment !== false && onMergeBill && isBillCandidate(order) && (
+                    <button
+                      type="button"
+                      className="lob-merge-bill"
+                      disabled={isThisOrderBusy}
+                      title="Pay several table orders together"
+                      onClick={() => onMergeBill(order)}
+                      style={{ order: -1, width: '100%', height: 28, borderRadius: 9, border: '1.5px solid #fdba74', background: '#ffffff', color: '#c2410c', fontFamily: 'inherit', fontSize: 11.5, fontWeight: 700, cursor: isThisOrderBusy ? 'not-allowed' : 'pointer' }}
+                    >
+                      Merge bill
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -823,6 +841,8 @@ export default function PosOrderTypeModal({
   // Detail & Action Modals state
   const [selectedLiveOrder, setSelectedLiveOrder] = useState(null);
   const [paymentOrder, setPaymentOrder] = useState(null);
+  const [billMerge, setBillMerge] = useState(null); // { target, candidates }
+  const [billPayment, setBillPayment] = useState(null); // { preview, order, key }
   const [editingOrder, setEditingOrder] = useState(null);
   const [cancelOrder, setCancelOrder] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -857,7 +877,7 @@ export default function PosOrderTypeModal({
     const printedOrder = printOrder;
     const printedKind = printKind;
     setPrintOrder(null);
-    if (printedOrder?.id) {
+    if (printedOrder?.id && !printedOrder.isCombinedBill) {
       markCloudPrintJobPrinted(printedOrder, printedKind).catch(() => {});
     }
   }, [printOrder, printKind]);
@@ -1698,6 +1718,80 @@ export default function PosOrderTypeModal({
     }
   };
 
+  // Merge bill: pick orders, then pay them in one go
+  const billMoney = (value) => `${config?.currencySymbol || ''}${Number(value || 0).toFixed(Number(config?.currencyDecimalPlaces ?? 2))}`;
+
+  const openBillMerge = async (order) => {
+    let queuedIds = [];
+    try {
+      // Orders with changes still waiting to sync are left out: the server has an older copy.
+      const queued = JSON.stringify((await getQueuedOperations()).filter(
+        (op) => ['PENDING', 'CONFLICT'].includes(String(op.status || '').toUpperCase())
+      ));
+      queuedIds = [order, ...liveOrders].filter((o) => o?.id && queued.includes(String(o.id))).map((o) => o.id);
+    } catch (e) {
+      console.warn('[merge-bill] could not read the offline queue', e?.message || e);
+    }
+    if (queuedIds.some((id) => String(id) === String(order.id))) {
+      notify('info', 'This order has changes waiting to sync. Try again in a moment.');
+      return;
+    }
+    setBillMerge({ target: order, candidates: getBillCandidates(liveOrders, order, queuedIds) });
+  };
+
+  const closeBillPayment = () => setBillPayment(null);
+
+  const handlePrintMergedBill = async (preview) => {
+    if (localPrintWillHandleKind('bill')) {
+      setPrintKind('bill');
+      setPrintOrder({ ...buildCombinedBillOrder(preview), _manualPrint: true });
+      return;
+    }
+    try {
+      await printBill({ orderIds: preview.orders.map(o => o.id) });
+      notify('success', 'Bill print job enqueued to print station');
+    } catch (e) {
+      notify('error', 'Failed to queue print job: ' + (e.response?.data?.message || e.message));
+    }
+  };
+
+  const handleConfirmBill = async (dialogPayload) => {
+    if (!billPayment) return;
+    const { preview, key } = billPayment;
+    const payload = buildBillSettlePayload(preview, dialogPayload);
+    setActionBusy('settle');
+    try {
+      const bill = (await settleBill(payload, key)) || {};
+      autoOpenCashDrawerAfterSettle({
+        trigger: CASH_DRAWER_TRIGGERS.ORDER_SETTLE,
+        order: { ...buildBillDialogOrder(preview), id: preview.orders[0].id, orderNo: bill.billNo, grandTotal: bill.total },
+        payment: payload,
+        auth: { userRole, canAutoOpenCashDrawer },
+        config,
+      });
+      notify('success', `Merged bill ${bill.billNo || ''} settled`);
+
+      // One WhatsApp message for the whole bill; the server sends none while the settle defers it.
+      const combined = buildCombinedBillOrder(bill);
+      if (combined.customerPhone) {
+        sendWhatsAppBillWithPdf({ order: combined, orderId: bill.orders[0].id, phone: combined.customerPhone, config, logTag: 'PosOrderTypeModal:merged-bill' });
+      }
+      closeBillPayment();
+      setBillMerge(null);
+      fetchLiveOrders();
+      onRefreshTables?.();
+    } catch (e) {
+      if (isStockWarningError(e) && !dialogPayload.confirmStockWarning) {
+        const proceed = await confirmStockWarning(showConfirm, e, 'settle the payment anyway');
+        if (proceed) await handleConfirmBill({ ...dialogPayload, confirmStockWarning: true });
+        return;
+      }
+      notify('error', 'Payment settlement failed: ' + (e.response?.data?.message || e.message));
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
   // Settle payment confirm handler
   const handleConfirmPayment = async (settlementPayload) => {
     if (!paymentOrder) return;
@@ -1966,6 +2060,7 @@ export default function PosOrderTypeModal({
         canCancelOrder={canCancelOrder}
         canPrintOrder={canPrintOrder}
         canSettlePayment={canSettlePayment}
+        onMergeBill={isBillMergeAvailable(config, typeof navigator === 'undefined' || navigator.onLine) ? openBillMerge : null}
         timezone={timezone}
         onNewOrder={onNewOrder}
         newOrderLabel={newOrderLabel}
@@ -2872,7 +2967,23 @@ export default function PosOrderTypeModal({
 
                   {/* Row 2: Prominent Centered Settle Payment Button */}
                   {canSettlePayment !== false && (
-                  <div className="pos-modal-settle-wrap" style={S.modalSettleWrap}>
+                  <div className="pos-modal-settle-wrap" style={{ ...S.modalSettleWrap, gap: 8 }}>
+                    {isBillMergeAvailable(config, typeof navigator === 'undefined' || navigator.onLine) && isBillCandidate(selectedLiveOrder) && (
+                      <button
+                        type="button"
+                        disabled={isModalOrderBusy}
+                        onClick={() => {
+                          if (isModalOrderBusy) return;
+                          const orderToMerge = selectedLiveOrder;
+                          setSelectedLiveOrder(null);
+                          openBillMerge(orderToMerge);
+                        }}
+                        style={{ padding: '12px 16px', borderRadius: 12, border: '1.5px solid #fdba74', background: '#ffffff', color: '#c2410c', fontSize: 13, fontWeight: 700, fontFamily: 'inherit', whiteSpace: 'nowrap', cursor: isModalOrderBusy ? 'not-allowed' : 'pointer' }}
+                        title="Pay several table orders together"
+                      >
+                        Merge bill
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="pos-settle-primary-btn"
@@ -2900,6 +3011,47 @@ export default function PosOrderTypeModal({
             })()}
           </div>
         </div>
+      )}
+
+      {/* ── Merge bill ── */}
+      {billMerge && !billPayment && (
+        <BillMergePanel
+          target={billMerge.target}
+          candidates={billMerge.candidates}
+          money={billMoney}
+          actions={canPrintOrder === false ? null : (preview) => (
+            <button
+              type="button"
+              onClick={() => handlePrintMergedBill(preview)}
+              style={{ padding: '10px 16px', borderRadius: 10, border: '1px solid #cbd5e1', background: '#ffffff', color: '#0f172a', fontWeight: 700, cursor: 'pointer' }}
+            >
+              Print bill
+            </button>
+          )}
+          onClose={() => setBillMerge(null)}
+          onSettle={(preview) => setBillPayment({
+            preview,
+            order: buildBillDialogOrder(preview),
+            // One key per opening of the payment dialog, so a retry cannot charge twice.
+            key: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `bill-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          })}
+        />
+      )}
+      {billPayment && (
+        <PaymentDialog
+          order={billPayment.order}
+          lockItems
+          billTotal={billPayment.preview.subtotal}
+          quoteBill={(discount) => previewBill(billPayment.preview.orders.map(o => o.id), discount).then(bill => bill.total)}
+          orgId={billPayment.preview.orders?.[0]?.orgId || config?.orgId}
+          loading={actionBusy === 'settle'}
+          config={config}
+          creditCustomers={creditCustomers}
+          allowCustomerSelection={true}
+          onClose={closeBillPayment}
+          onConfirm={handleConfirmBill}
+          themeColor="orange"
+        />
       )}
 
       {/* ── Payment Settlement Dialog ── */}

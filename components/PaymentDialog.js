@@ -12,6 +12,8 @@ import { fetchSalesPaymentTypes } from '../services/paymentApi';
 import { fetchCustomerLoyalty, fetchLoyaltyPrograms, invalidateCustomerLoyalty } from '../services/loyaltyApi';
 import { cartKeyFor } from './CounterSale/domain/cart';
 import { UpiQrCodeSvg, buildUpiUri } from '../utils/upiQrGenerator';
+import { autoRoundOff } from '../utils/billMerge';
+import { useBillQuote } from '../utils/billApi';
 import {
   THEMES,
   Overlay, Card, DialogBody, DialogColumn,
@@ -65,8 +67,14 @@ export default function PaymentDialog({
   themeColor = 'orange',
   disableEditDiscount = false,
   allowCustomerSelection = false,
-  orgId = null
+  orgId = null,
+  // Merged bill: the lines are shown but cannot change, and the payable comes from billTotal.
+  lockItems = false,
+  billTotal = null,
+  // Merged bill: resolves to the server's payable for a bill discount.
+  quoteBill = null
 }) {
+  const [billDiscountInput, setBillDiscountInput] = useState('');
   const currencyDecimals = useCurrencyDecimals();
   const { orgId: authOrgId } = useAuth();
   const effectiveOrgId = useMemo(() => {
@@ -132,7 +140,7 @@ export default function PaymentDialog({
   const customerDropdownRef = useRef(null);
 
   // ─── Loyalty Points State & Fetching ──────────────────────────────────────
-  const loyaltyEnabled = config?.loyaltyEnabled !== false && config?.pm_loyalty !== false;
+  const loyaltyEnabled = !lockItems && config?.loyaltyEnabled !== false && config?.pm_loyalty !== false;
   const [customerLoyalty, setCustomerLoyalty] = useState(null);
   const [loyaltyProgram, setLoyaltyProgram] = useState(null);
   const [redeemPoints, setRedeemPoints] = useState(0);
@@ -668,7 +676,8 @@ export default function PaymentDialog({
 
   // Compute reactive totals
   const totals = useMemo(() => {
-    if (cartItems.length === 0) return null;
+    // A merged bill is never recalculated here: each order keeps its own tax and discounts.
+    if (billTotal != null || cartItems.length === 0) return null;
 
     const isCreditPayment = paymentMethod === 'CREDIT';
 
@@ -766,14 +775,24 @@ export default function PaymentDialog({
       autoRoundOff: calculated.round_off_amount || 0,
       processedLines,
     };
-  }, [cartItems, discountType, discountValue, config, roundOffEnabled, roundOffMode, roundOffAutoFactor, dp]);
+  }, [billTotal, cartItems, discountType, discountValue, config, roundOffEnabled, roundOffMode, roundOffAutoFactor, dp]);
 
   // Derived values from calculated totals
-  const activeBasePayable = totals ? totals.basePayable : baseTotal;
-  const gross = totals ? totals.grossTotal : baseTotal;
-  const disc = totals ? totals.discount : Number(order?.totalDiscountAmount ?? 0);
+  const billMode = billTotal != null;
+  const billDiscount = billMode
+    ? Math.min(Math.max(0, Number(toNumber(billDiscountInput).toFixed(dp))), Number(billTotal))
+    : 0;
+  const billQuote = useBillQuote(billTotal, billDiscount, quoteBill);
+  const activeBasePayable = billMode
+    ? Number(Number(billQuote.total).toFixed(dp))
+    : (totals ? totals.basePayable : baseTotal);
+  const gross = billMode ? Number(billTotal) : (totals ? totals.grossTotal : baseTotal);
+  const disc = billMode ? billDiscount : (totals ? totals.discount : Number(order?.totalDiscountAmount ?? 0));
   const grossDisplay = totals?.grossEntered ?? gross;
-  const discDisplay = totals?.discountEntered ?? disc;
+  // What the discount actually takes off, so the lines shown still add up to the payable.
+  const discDisplay = billMode
+    ? Number((Number(billTotal) - activeBasePayable).toFixed(dp))
+    : (totals?.discountEntered ?? disc);
   const tax = totals ? totals.tax : Number(order?.totalTaxAmount ?? 0);
   const taxableSubtotal = totals ? totals.taxable : Math.max(0, gross - disc - tax);
   const taxLabel = config?.pricesIncludeTax ? 'Tax (Incl.)' : 'Tax (Excl.)';
@@ -793,6 +812,7 @@ export default function PaymentDialog({
   const roundOff = useMemo(() => {
     if (!roundOffEnabled || isCreditPayment) return 0;
     if (roundOffMode === 'automatic') {
+      if (billMode) return autoRoundOff(activeBasePayable, roundOffAutoFactor, dp);
       return totals ? totals.autoRoundOff : 0;
     } else { // manual
       if (!manualFinalAmount || isNaN(Number(manualFinalAmount))) {
@@ -800,7 +820,7 @@ export default function PaymentDialog({
       }
       return Number((Number(manualFinalAmount) - activeBasePayable).toFixed(dp));
     }
-  }, [roundOffEnabled, isCreditPayment, roundOffMode, totals, manualFinalAmount, activeBasePayable, dp]);
+  }, [roundOffEnabled, isCreditPayment, roundOffMode, totals, manualFinalAmount, activeBasePayable, dp, billMode, roundOffAutoFactor]);
 
   // Payable = clean base + round-off (whatever mode) minus loyalty discount
   const grossPayable = (roundOffEnabled && !isCreditPayment)
@@ -1038,7 +1058,7 @@ export default function PaymentDialog({
   };
 
   const submit = () => {
-    if (mixedInvalid || creditInvalid || !isRoundOffValid || loyaltyInvalid) return;
+    if (billQuote.pending || mixedInvalid || creditInvalid || !isRoundOffValid || loyaltyInvalid) return;
     const finalRoundOff = roundOffEnabled ? roundOff : 0;
     const finalOrder = totals ? {
       ...order,
@@ -1179,7 +1199,7 @@ export default function PaymentDialog({
                 borderRadius: 5,
                 border: '1px solid #e2e8f0'
               }}>
-                Order #{order.orderNo || order.order_no || String(order.id || '').slice(0, 8)}
+                {lockItems ? 'Merged bill' : `Order #${order.orderNo || order.order_no || String(order.id || '').slice(0, 8)}`}
               </span>
               <span style={{
                 background: '#f0fdf4',
@@ -1190,7 +1210,9 @@ export default function PaymentDialog({
                 borderRadius: 5,
                 border: '1px solid #dcfce7'
               }}>
-                {order.tableNumber || order.table_number ? `Table ${String(order.tableNumber || order.table_number).replace(/^t/i, '')}` : (order.fulfillmentType || 'Takeaway')}
+                {lockItems
+                  ? `Tables ${order.tableNumber}`
+                  : order.tableNumber || order.table_number ? `Table ${String(order.tableNumber || order.table_number).replace(/^t/i, '')}` : (order.fulfillmentType || 'Takeaway')}
               </span>
             </div>
           </div>
@@ -1223,7 +1245,7 @@ export default function PaymentDialog({
               )}
 
               {/* Subtotal & Tax breakdown */}
-              {config?.taxEnabled ? (
+              {config?.taxEnabled && !lockItems ? (
                 <>
                   <Row>
                     <span>{config?.pricesIncludeTax ? 'Taxable Amount' : 'Subtotal'}</span>
@@ -1277,7 +1299,31 @@ export default function PaymentDialog({
               )}
             </Breakdown>
 
-            {discountsEnabled && !disableEditDiscount && (
+            {discountsEnabled && !disableEditDiscount && lockItems && (
+              <RoundOffBox>
+                <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em', color: '#64748b' }}>
+                    Bill discount
+                  </span>
+                  <input
+                    type="number"
+                    min="0"
+                    inputMode="decimal"
+                    value={billDiscountInput}
+                    onChange={(e) => setBillDiscountInput(e.target.value)}
+                    placeholder="0"
+                    style={{ width: 110, padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', textAlign: 'right', fontFamily: 'inherit', fontWeight: 700, color: '#0f172a', background: '#ffffff' }}
+                  />
+                </label>
+                {billQuote.pending && (
+                  <div style={{ fontSize: 11, marginTop: 4, color: billQuote.error ? '#dc2626' : '#64748b' }}>
+                    {billQuote.error || 'Working out the discounted total...'}
+                  </div>
+                )}
+              </RoundOffBox>
+            )}
+
+            {discountsEnabled && !disableEditDiscount && !lockItems && (
               <DiscountBtn
                 type="button"
                 $theme={theme}
@@ -2166,7 +2212,7 @@ export default function PaymentDialog({
               <Button type="button" $theme={theme} disabled={loading} onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="button" $theme={theme} $primary disabled={loading || mixedInvalid || creditInvalid || !isRoundOffValid || loyaltyInvalid} onClick={submit}>
+              <Button type="button" $theme={theme} $primary disabled={loading || billQuote.pending || mixedInvalid || creditInvalid || !isRoundOffValid || loyaltyInvalid} onClick={submit}>
                 {loading ? 'Settling...' : isCreditSelected ? <><FaBook /> Complete as Credit</> : <><FaWallet /> Settle & Finish</>}
               </Button>
             </Actions>

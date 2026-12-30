@@ -187,7 +187,8 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
 
   // Start the payments request now so it runs alongside the invoice/config requests
   let paymentsRequest = null;
-  if (!order?._publicData && (order?.id || order?.orderId)) {
+  // A merged bill already carries every order's lines, totals and tenders; there is nothing to fetch for it.
+  if (!order?._publicData && !order?.isCombinedBill && (order?.id || order?.orderId)) {
     paymentsRequest = api.get(`/api/v1/orders/${order.id || order.orderId}/payments`).catch(() => null);
   }
 
@@ -197,10 +198,12 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
     branchData = order._publicData.branchData || null;
     clientData = order._publicData.clientData || null;
   } else {
-    try {
-      const { data } = await api.get(`/api/v1/invoices/order/${order.id}`);
-      invoiceData = data?.data || null;
-    } catch { /* use order only */ }
+    if (!order?.isCombinedBill) {
+      try {
+        const { data } = await api.get(`/api/v1/invoices/order/${order.id}`);
+        invoiceData = data?.data || null;
+      } catch { /* use order only */ }
+    }
 
     const branchId = order.orgId || order.org_id || order.branchId || order.branch_id || order.organizationId || order.organization_id || invoiceData?.orgId || invoiceData?.org_id || configOverride?.orgId || configOverride?.branchId || getCookie('orgId');
     const custId = order.customerId || order.customer_id || (Array.isArray(order.customers) && order.customers[0]?.id) || order.creditCustomerId || order.credit_customer_id || invoiceData?.customerId;
@@ -269,7 +272,7 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
     } catch { /* ignore */ }
 
     isMixedFlag = order?.referenceNo === 'MIXED' || order?.reference === 'MIXED' || order?.paymentMethod === 'MIXED' || paymentsList.length > 1;
-    if (isMixedFlag && order?.id && splits.length === 0) {
+    if (isMixedFlag && order?.id && !order?.isCombinedBill && splits.length === 0) {
       try {
         const { data } = await api.get(`/api/v1/orders/${order.id}/payment-splits`);
         if (Array.isArray(data?.data) && data.data.length > 0) {
@@ -595,7 +598,7 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
     { header: 'Total',      dataKey: 'total'     },
   ];
 
-  const tableRows = lines.map((line, i) => {
+  const toRow = (line, i) => {
     const qty       = Number(line.quantity || 1);
     const unitPrice = Number(line.unitPrice || line.price || 0);
     const taxRate   = Number(line.taxRate || line.tax_rate || 0);
@@ -616,7 +619,19 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
       discount:  discAmt > 0 ? money(discAmt, sym, dp) : '—',
       total:     money(lineTotal, sym, dp),
     };
-  });
+  };
+  // A merged bill heads each order's items with its table and invoice number.
+  let itemNo = 0;
+  const tableRows = Array.isArray(order?.billSections)
+    ? order.billSections.flatMap((section) => [
+        {
+          idx: '', qty: '', unitPrice: '', gst: '', discount: '',
+          name: [section.tableLabel && `Table ${section.tableLabel}`, section.invoiceNo || section.orderNo].filter(Boolean).join(' - '),
+          total: money(section.total, sym, dp),
+        },
+        ...applyLineCustomNames(section, 'RECEIPT').lines.map((line) => toRow(line, itemNo++)),
+      ])
+    : lines.map(toRow);
 
   autoTable(doc, {
     startY: y,
