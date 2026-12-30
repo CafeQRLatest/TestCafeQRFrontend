@@ -449,15 +449,15 @@ function AdjustmentReportContent() {
 
         {voidingDoc && (
           <CafeQRPopup
-            isOpen={true}
-            type="warning"
             title="Void Stock Adjustment?"
-            message={`Are you sure you want to void adjustment ${voidingDoc.adjustmentNumber}? This action will reverse/cancel this adjustment.`}
-            confirmText={voiding ? "Voiding..." : "Yes, Void Adjustment"}
-            cancelText="Cancel"
-            onConfirm={handleVoidAdjustment}
-            onCancel={() => setVoidingDoc(null)}
-          />
+            maxWidth="460px"
+            onClose={() => setVoidingDoc(null)}
+            onSave={handleVoidAdjustment}
+            saveLabel={voiding ? "Voiding..." : "Yes, Void Adjustment"}
+            isSaving={voiding}
+          >
+            <p style={{ color: '#334155', margin: 0 }}>Are you sure you want to void adjustment {voidingDoc.adjustmentNumber}? Its stock movement will be reversed.</p>
+          </CafeQRPopup>
         )}
       </div>
 
