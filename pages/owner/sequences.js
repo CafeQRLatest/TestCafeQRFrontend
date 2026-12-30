@@ -19,8 +19,15 @@ function SequencesContent() {
   const [saving, setSaving] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [selected, setSelected] = useState(null);
+  const [billMergeOn, setBillMergeOn] = useState(false);
 
   useEffect(() => { fetchSequences(); }, []);
+  // The Merged Bill sequence is only offered while Merge bill is switched on in Configurations.
+  useEffect(() => {
+    api.get('/api/v1/configurations')
+      .then((res) => setBillMergeOn(res.data?.data?.billMergeEnabled === true))
+      .catch(() => setBillMergeOn(false));
+  }, []);
 
   const fetchSequences = async () => {
     setLoading(true);
@@ -48,6 +55,7 @@ function SequencesContent() {
       case 'OUTBOUND_PAYMENT': return 'PAY-{YYYY}-';
       case 'STOCK_TRANSFER': return 'ST-{YYYY}-';
       case 'STOCK_ADJUSTMENT': return 'SA-{YYYY}-';
+      case 'MERGED_BILL': return 'MB-{YYYY}-';
       default: return '{YYYY}-';
     }
   };
@@ -132,8 +140,9 @@ function SequencesContent() {
     'INBOUND_PAYMENT',
     'OUTBOUND_PAYMENT',
     'STOCK_TRANSFER',
-    'STOCK_ADJUSTMENT'
-  ], []);
+    'STOCK_ADJUSTMENT',
+    ...(billMergeOn ? ['MERGED_BILL'] : [])
+  ], [billMergeOn]);
 
   const displaySequences = useMemo(() => {
     const map = new Map();
@@ -278,7 +287,8 @@ function SequencesContent() {
                       { label: 'Inbound Payment', value: 'INBOUND_PAYMENT' },
                       { label: 'Outbound Payment', value: 'OUTBOUND_PAYMENT' },
                       { label: 'Stock Transfer', value: 'STOCK_TRANSFER' },
-                      { label: 'Stock Adjustment', value: 'STOCK_ADJUSTMENT' }
+                      { label: 'Stock Adjustment', value: 'STOCK_ADJUSTMENT' },
+                      ...(billMergeOn ? [{ label: 'Merged Bill', value: 'MERGED_BILL' }] : [])
                     ]}
                   />
                 </div>

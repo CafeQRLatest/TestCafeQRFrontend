@@ -46,6 +46,12 @@ const STATUS_META = {
   CANCELLED:   { label: 'Cancelled', color: '#ef4444', bg: '#fef2f2' },
   OTHER:       { label: 'Other',     color: '#94a3b8', bg: '#f1f5f9' },
 };
+/* Payment state of a sale, from the money actually applied to it. */
+const PAY_META = {
+  PAID:    { label: 'Paid',    color: '#059669', bg: '#ecfdf5' },
+  PARTIAL: { label: 'Partial', color: '#b45309', bg: '#fffbeb' },
+  UNPAID:  { label: 'Unpaid',  color: '#dc2626', bg: '#fef2f2' },
+};
 function sMeta(status) {
   const k = String(status||'').toUpperCase();
   return STATUS_META[k] || STATUS_META.OTHER;
@@ -53,7 +59,7 @@ function sMeta(status) {
 
 const PAYMENT_LABELS = {
   CASH: 'Cash', CARD: 'Card', UPI: 'UPI / QR', CREDIT: 'Credit Account',
-  UNPAID: 'Unpaid / Pending', ONLINE: 'Online Payment', MIXED: 'Mixed Payment', OTHER: 'Other'
+  UNPAID: 'Unpaid / Pending', UNASSIGNED: 'Not Recorded', ONLINE: 'Online Payment', MIXED: 'Mixed Payment', OTHER: 'Other'
 };
 const FULFILLMENT_LABELS = { DINE_IN: 'Dine-In', TAKEAWAY: 'Takeaway', DELIVERY: 'Delivery' };
 
@@ -1083,6 +1089,7 @@ const COLUMNS = [
   { key: 'orderNo',   label: 'Document No' },
   { key: 'date',      label: 'Date' },
   { key: 'status',    label: 'Status' },
+  { key: 'payment',   label: 'Payment', saleOnly: true, unsortable: true },
   { key: 'createdBy', label: 'Created By' },
   { key: 'updatedBy', label: 'Updated By' },
   { key: 'amount',    label: 'Total', right: true },
@@ -1116,6 +1123,8 @@ function TableView({ query, byStatus, refreshKey, themeColor, timezone, openingI
   };
 
   const counts = byStatus || {};
+  const isSale = query?.type !== 'PURCHASE';
+  const columns = COLUMNS.filter(c => isSale || !c.saleOnly);
   const total = data?.totalElements ?? 0;
   const from = total ? effectivePage * PAGE_SIZE + 1 : 0;
   const to = Math.min(total, (effectivePage + 1) * PAGE_SIZE);
@@ -1147,10 +1156,10 @@ function TableView({ query, byStatus, refreshKey, themeColor, timezone, openingI
         <table className="tv-table">
           <thead>
             <tr>
-              {COLUMNS.map(c => (
+              {columns.map(c => (
                 <th key={c.key} className={`tv-th-sort${c.right ? ' tv-r' : ''}`}
                   aria-sort={sortKey === c.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                  <button className="tv-sort-btn" onClick={() => toggleSort(c.key)}>
+                  <button className="tv-sort-btn" disabled={c.unsortable} onClick={() => toggleSort(c.key)}>
                     {c.label} {sortKey === c.key ? (sortDir === 'asc' ? '↑' : '↓') : ''}
                   </button>
                 </th>
@@ -1160,10 +1169,10 @@ function TableView({ query, byStatus, refreshKey, themeColor, timezone, openingI
           <tbody>
             {!data && st.loading ? (
               Array.from({ length: 8 }).map((_, i) => (
-                <tr key={i}>{COLUMNS.map(c => <td key={c.key}><span className="tv-skel" /></td>)}</tr>
+                <tr key={i}>{columns.map(c => <td key={c.key}><span className="tv-skel" /></td>)}</tr>
               ))
             ) : rows.length === 0 ? (
-              <tr><td colSpan={COLUMNS.length}><NoData compact searched={!!q || filter !== 'ALL'} /></td></tr>
+              <tr><td colSpan={columns.length}><NoData compact searched={!!q || filter !== 'ALL'} /></td></tr>
             ) : rows.map(o => {
               const sm = sMeta(o.status);
               const opening = openingId === o.id;
@@ -1177,6 +1186,18 @@ function TableView({ query, byStatus, refreshKey, themeColor, timezone, openingI
                   </td>
                   <td><span className="tv-user">{formatTzDate(o.orderDate, timezone)}</span></td>
                   <td><span className="tv-badge" style={{color:sm.color,background:sm.bg}}>{sm.label}</span></td>
+                  {isSale && (
+                    <td>
+                      {PAY_META[o.paymentStatus] ? (
+                        <>
+                          <span className="tv-badge" style={{color:PAY_META[o.paymentStatus].color,background:PAY_META[o.paymentStatus].bg}}>{PAY_META[o.paymentStatus].label}</span>
+                          {o.paymentStatus === 'PARTIAL' && (
+                            <span className="tv-due">Due {fmtC(num(o.totalAmount) - num(o.paidAmount), currencySymbol)}</span>
+                          )}
+                        </>
+                      ) : <span className="tv-user">—</span>}
+                    </td>
+                  )}
                   <td><span className="tv-user">{o.createdBy || '—'}</span></td>
                   <td><span className="tv-user">{o.updatedBy || '—'}</span></td>
                   <td className="tv-r tv-amount">{fmtC(o.totalAmount, currencySymbol)}</td>
@@ -1230,6 +1251,8 @@ function TableView({ query, byStatus, refreshKey, themeColor, timezone, openingI
         .tv-oid { font-family:monospace; font-size:10px; font-weight:800; color:var(--theme-color); background:rgba(0,0,0,0.03); padding:2px 5px; border-radius:6px; border:1px solid rgba(0,0,0,0.08); }
         :global(.tv-opening) { margin-left:6px; font-size:10px; color:var(--theme-color); }
         .tv-badge { padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; font-family:'Outfit',sans-serif; }
+        .tv-due { margin-left:6px; font-size:10.5px; font-weight:700; color:#b45309; }
+        .tv-sort-btn:disabled { cursor:default; color:#64748b; }
         .tv-amount { font-weight:800; color:#0f172a; font-family:monospace; font-variant-numeric:tabular-nums; }
         .tv-user { font-size:11.5px; color:#64748b; font-weight:600; }
         .tv-skel { display:block; height:12px; width:70%; border-radius:4px; background:linear-gradient(90deg,#f1f5f9,#e2e8f0,#f1f5f9); background-size:200% 100%; animation:shimmer 1.2s infinite; }

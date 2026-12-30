@@ -444,7 +444,8 @@ export default function KotPrint({ order, onClose, onPrint, autoPrint = true, ki
       }
 
       // Always mark printed locally and suppress cloud job once dispatched
-      if (normalizedOrder?.id) {
+      // A merged bill is not an order: it has no print jobs of its own to suppress.
+      if (normalizedOrder?.id && !normalizedOrder.isCombinedBill) {
         markPrinted(normalizedOrder.id, kind);
         markCloudPrintJobPrinted({ id: normalizedOrder.id }, kind).catch(() => null);
       }

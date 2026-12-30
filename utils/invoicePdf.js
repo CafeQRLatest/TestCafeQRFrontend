@@ -4,6 +4,7 @@
  * for a given order using jsPDF + jspdf-autotable.
  */
 
+import { billSectionHeading, invoiceNumberFields } from './combinedBill';
 import Cookies from 'js-cookie';
 import { Capacitor } from '@capacitor/core';
 import api from './api';
@@ -187,7 +188,8 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
 
   // Start the payments request now so it runs alongside the invoice/config requests
   let paymentsRequest = null;
-  if (!order?._publicData && (order?.id || order?.orderId)) {
+  // A merged bill already carries every order's lines, totals and tenders; there is nothing to fetch for it.
+  if (!order?._publicData && !order?.isCombinedBill && (order?.id || order?.orderId)) {
     paymentsRequest = api.get(`/api/v1/orders/${order.id || order.orderId}/payments`).catch(() => null);
   }
 
@@ -197,10 +199,12 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
     branchData = order._publicData.branchData || null;
     clientData = order._publicData.clientData || null;
   } else {
-    try {
-      const { data } = await api.get(`/api/v1/invoices/order/${order.id}`);
-      invoiceData = data?.data || null;
-    } catch { /* use order only */ }
+    if (!order?.isCombinedBill) {
+      try {
+        const { data } = await api.get(`/api/v1/invoices/order/${order.id}`);
+        invoiceData = data?.data || null;
+      } catch { /* use order only */ }
+    }
 
     const branchId = order.orgId || order.org_id || order.branchId || order.branch_id || order.organizationId || order.organization_id || invoiceData?.orgId || invoiceData?.org_id || configOverride?.orgId || configOverride?.branchId || getCookie('orgId');
     const custId = order.customerId || order.customer_id || (Array.isArray(order.customers) && order.customers[0]?.id) || order.creditCustomerId || order.credit_customer_id || invoiceData?.customerId;
@@ -269,7 +273,7 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
     } catch { /* ignore */ }
 
     isMixedFlag = order?.referenceNo === 'MIXED' || order?.reference === 'MIXED' || order?.paymentMethod === 'MIXED' || paymentsList.length > 1;
-    if (isMixedFlag && order?.id && splits.length === 0) {
+    if (isMixedFlag && order?.id && !order?.isCombinedBill && splits.length === 0) {
       try {
         const { data } = await api.get(`/api/v1/orders/${order.id}/payment-splits`);
         if (Array.isArray(data?.data) && data.data.length > 0) {
@@ -477,7 +481,12 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
 
   // ── Meta band card ────────────────────────────────────────────────────────────
   const hasCustDetails = !customerData.isGuest && (customerData.name || customerData.phone || customerData.email || customerData.address);
-  const metaCardH = 28;
+  const [numberField, ordersField] = invoiceNumberFields(order, invoiceNo, orderNo);
+  // Several order numbers wrap inside their column; the card grows to hold the extra lines.
+  doc.setFont('Roboto', 'bold'); doc.setFontSize(8.5);
+  const orderNoLines = doc.splitTextToSize(String(ordersField[1] || ''), 37);
+  const wrapH = Math.max(0, orderNoLines.length - 1) * 3.5;
+  const metaCardH = 28 + wrapH;
 
   doc.setFillColor(248, 250, 252);
   doc.roundedRect(margin, y, W - (margin * 2), metaCardH, 2, 2, 'F');
@@ -510,7 +519,7 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
     doc.setFont('Roboto', 'bold'); doc.setFontSize(6.8); doc.setTextColor(...TEXT_MUTED);
     doc.text(label, x, baseY);
     doc.setFont('Roboto', 'bold'); doc.setFontSize(8.5); doc.setTextColor(...DARK);
-    doc.text(String(value), x, baseY + 4);
+    doc.text(Array.isArray(value) ? value : String(value), x, baseY + 4);
   };
   const metaFieldLight = (label, value, x, baseY) => {
     if (!value) return;
@@ -521,10 +530,10 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
   };
 
   // Left Section: Invoice / Order Meta (Balanced 2-row layout)
-  metaField('INVOICE NO', invoiceNo || '—', col1x, metaY);
-  metaField('ORDER NO', orderNo, col2x, metaY);
+  metaField(numberField[0], numberField[1], col1x, metaY);
+  metaField(ordersField[0], ordersField[1] ? orderNoLines : '', col2x, metaY);
 
-  const metaY2 = metaY + 11;
+  const metaY2 = metaY + 11 + wrapH;
   metaFieldLight('DATE', formatDate(orderDate, effectiveTz), col1x, metaY2);
   
   const shouldShowType = !clientData?.posType || String(clientData.posType).trim().toUpperCase() !== 'OTHERS';
@@ -595,7 +604,7 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
     { header: 'Total',      dataKey: 'total'     },
   ];
 
-  const tableRows = lines.map((line, i) => {
+  const toRow = (line, i) => {
     const qty       = Number(line.quantity || 1);
     const unitPrice = Number(line.unitPrice || line.price || 0);
     const taxRate   = Number(line.taxRate || line.tax_rate || 0);
@@ -616,7 +625,19 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
       discount:  discAmt > 0 ? money(discAmt, sym, dp) : '—',
       total:     money(lineTotal, sym, dp),
     };
-  });
+  };
+  // A merged bill heads each order's items with its table and invoice number.
+  let itemNo = 0;
+  const tableRows = Array.isArray(order?.billSections)
+    ? order.billSections.flatMap((section) => [
+        {
+          idx: '', qty: '', unitPrice: '', gst: '', discount: '',
+          name: billSectionHeading(section),
+          total: money(section.total, sym, dp),
+        },
+        ...applyLineCustomNames(section, 'RECEIPT').lines.map((line) => toRow(line, itemNo++)),
+      ])
+    : lines.map(toRow);
 
   autoTable(doc, {
     startY: y,

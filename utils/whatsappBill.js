@@ -19,7 +19,8 @@ export async function sendWhatsAppBillWithPdf({ order, orderId, phone, config = 
   let pdfBase64 = null;
   let filename = null;
   try {
-    const generated = await generateInvoicePdfDoc({ ...(order || {}), id }, config);
+    // A merged bill keeps its own id so the PDF is not rebuilt from the one order the message is addressed to.
+    const generated = await generateInvoicePdfDoc(order?.isCombinedBill ? order : { ...(order || {}), id }, config);
     if (generated?.pdfBase64) {
       pdfBase64 = generated.pdfBase64;
       filename = generated.filename || null;
@@ -33,6 +34,7 @@ export async function sendWhatsAppBillWithPdf({ order, orderId, phone, config = 
       orderId: id,
       phone: targetPhone,
       ...(pdfBase64 ? { pdfBase64, filename } : {}),
+      ...(order?.isCombinedBill ? { mergedBill: 'true' } : {}),
     });
     console.log(`[${logTag}] WhatsApp bill dispatched (pdf: ${pdfBase64 ? 'yes' : 'no'}):`, res?.data);
     return res?.data ?? null;

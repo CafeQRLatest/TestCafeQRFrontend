@@ -2,6 +2,7 @@
 const ESC = "\x1b";
 const GS = "\x1d";
 
+import { billSectionHeading } from './combinedBill';
 import { readBoldFromLocalStorage } from "./printBoldOptions";
 import { formatTzDate } from './timezoneUtils';
 import { buildUpiUri, buildEscposQrCommands } from './upiQrGenerator';
@@ -892,11 +893,14 @@ export function buildReceiptText(order, bill, restaurantProfile) {
     }
     lines.push(withMargins(dashes(), layout));
     lines.push(boldLine(bold.boldDateTime, withMargins(`${dateStr} ${timeStr}`, layout)));
-    if (invoiceNo) lines.push(boldLine(bold.boldInvoiceNo, withMargins(`Invoice: ${invoiceNo}`, layout)));
+    // A merged bill prints each invoice number above its own items instead.
+    const sections = Array.isArray(order?.billSections) ? order.billSections : null;
+    if (invoiceNo && !sections) lines.push(boldLine(bold.boldInvoiceNo, withMargins(`Invoice: ${invoiceNo}`, layout)));
     if (billNo) lines.push(boldLine(bold.boldInvoiceNo, withMargins(`Bill No: ${billNo}`, layout)));
     const dailyBillNo = pickValue(bill, ["dailyBillNo", "daily_bill_no"], pickValue(order, ["dailyBillNo", "daily_bill_no"], null));
     const shouldShowType = !restaurantProfile?.posType || String(restaurantProfile.posType).trim().toUpperCase() !== 'OTHERS';
-    if (showTableLabel && orderType && shouldShowType) lines.push(boldLine(bold.boldOrderType, withMargins(`Order Type: ${orderType}`, layout)));
+    // Each section of a merged bill names its own table.
+    if (showTableLabel && orderType && shouldShowType && !sections) lines.push(boldLine(bold.boldOrderType, withMargins(`Order Type: ${orderType}`, layout)));
 
     const customerText = customerDisplay(order);
     if (showCustomerDetails && customerText) {
@@ -942,7 +946,7 @@ export function buildReceiptText(order, bill, restaurantProfile) {
     lines.push(withMargins(dashes(), layout));
 
     lines.push(B(bold.boldItems) + getFontSizeCmd(bFontSize));
-    items.forEach((it) => {
+    const pushItem = (it) => {
       const qtyNum = Number(it.quantity || 1);
       const rateNum = Number(it.price || 0);
       const lineTotalNum = rateNum * qtyNum;
@@ -955,7 +959,17 @@ export function buildReceiptText(order, bill, restaurantProfile) {
       row += " " + rightAlignEnd(totalStr, total);
       lines.push(withMargins(row, layout));
       for (let i = 1; i < nameLines.length; i++) lines.push(withMargins(nameLines[i], layout));
-    });
+    };
+    if (sections) {
+      sections.forEach((section) => {
+        const heading = billSectionHeading(section);
+        wrapText(heading, W).forEach((l) => lines.push(withMargins(l, layout)));
+        toDisplayItems(applyLineCustomNames(section, "RECEIPT")).forEach(pushItem);
+        lines.push(withMargins(kvLine("Order total:", fmtRate(section.total), W), layout));
+      });
+    } else {
+      items.forEach(pushItem);
+    }
     lines.push(SIZE_1X + MODE_NO_BOLD);
 
     lines.push(withMargins(dashes(), layout));
@@ -1018,6 +1032,16 @@ export function buildReceiptText(order, bill, restaurantProfile) {
     const totalScale = (totalFontSize === 'DOUBLE' || totalFontSize === 'DOUBLE_WIDTH') ? 2 : 1;
     const totalSizeCmd = getFontSizeCmd(totalFontSize);
     lines.push(B(bold.boldGrandTotal) + totalSizeCmd + withMargins(kvLineScaled("TOTAL:", fmtRate(oGrandTotal), W, totalScale), layout) + SIZE_1X + MODE_NO_BOLD);
+    if (sections && Array.isArray(order.payments) && order.payments.length > 0) {
+      const tenders = new Map();
+      order.payments.forEach((p) => {
+        const method = String(p.paymentMethod || '').toUpperCase();
+        tenders.set(method, (tenders.get(method) || 0) + Number(p.amount || 0));
+      });
+      tenders.forEach((amount, method) => {
+        lines.push(withMargins(kvLine(`${method}:`, amount.toFixed(amountDp), W), layout));
+      });
+    }
 
     lines.push(withMargins(dashes(), layout));
 
