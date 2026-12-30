@@ -25,7 +25,12 @@ jest.mock('@capacitor/core', () => ({
   },
 }));
 
-import { printUniversal } from '../printGateway';
+import {
+  printUniversal,
+  isNewNonNetworkAndroidProfile,
+  isAndroidCapableProfile,
+  extractProfilePrintTargets,
+} from '../printGateway';
 
 describe('printGateway Android routing', () => {
   beforeEach(() => {
@@ -190,5 +195,48 @@ describe('printGateway Android routing', () => {
     expect(mockDevicePrinter.printViaTransport).toHaveBeenCalledWith(
       expect.objectContaining({ connectionType: 'USB_SERIAL' })
     );
+  });
+
+  test('profile helper classifiers handle legacy, Phase 4, and draft profiles accurately', () => {
+    const btLegacy = { id: 'bt', connectionType: 'BLUETOOTH', btAddress: 'AA:BB:CC:DD:EE:01' };
+    const btComLegacy = { id: 'btcom', connectionType: 'BLUETOOTH_COM', macAddress: 'AA:BB:CC:DD:EE:02' };
+    const netLegacy = { id: 'net', connectionType: 'NETWORK', host: '192.168.1.10', port: 9100 };
+    const winLegacy = { id: 'win', connectionType: 'WINDOWS_QUEUE', windowsPrinterName: 'POS-80' };
+    const androidUsb = { id: 'usb', connectionType: 'ANDROID_USB', usbVendorId: 1155, usbProductId: 22304, usbSerialNumber: 'S1' };
+    const usbSerial = { id: 'ser', connectionType: 'USB_SERIAL', usbVendorId: 1155, usbProductId: 22304, baudRate: 9600 };
+    const ble = { id: 'ble', connectionType: 'BLUETOOTH_BLE', btAddress: '11:22:33:44:55:66' };
+    const ipp = { id: 'ipp', connectionType: 'IPP', ippUrl: 'ipp://192.168.1.40:631/ipp/print' };
+    const sunmi = { id: 'sun', connectionType: 'SUNMI_INTERNAL' };
+
+    expect(isNewNonNetworkAndroidProfile(btLegacy)).toBe(false);
+    expect(isNewNonNetworkAndroidProfile(netLegacy)).toBe(false);
+    expect(isNewNonNetworkAndroidProfile(winLegacy)).toBe(false);
+    expect(isNewNonNetworkAndroidProfile(androidUsb)).toBe(true);
+    expect(isNewNonNetworkAndroidProfile(usbSerial)).toBe(true);
+    expect(isNewNonNetworkAndroidProfile(ble)).toBe(true);
+    expect(isNewNonNetworkAndroidProfile(ipp)).toBe(true);
+    expect(isNewNonNetworkAndroidProfile(sunmi)).toBe(true);
+
+    expect(isAndroidCapableProfile(btLegacy)).toBe(true);
+    expect(isAndroidCapableProfile(btComLegacy)).toBe(true);
+    expect(isAndroidCapableProfile(netLegacy)).toBe(true);
+    expect(isAndroidCapableProfile(winLegacy)).toBe(false);
+    expect(isAndroidCapableProfile(androidUsb)).toBe(true);
+    expect(isAndroidCapableProfile(usbSerial)).toBe(true);
+    expect(isAndroidCapableProfile({ ...usbSerial, enabled: false })).toBe(false);
+
+    expect(extractProfilePrintTargets(netLegacy)).toEqual({ ip: '192.168.1.10', port: 9100 });
+    expect(extractProfilePrintTargets(btLegacy)).toEqual({ btAddress: 'AA:BB:CC:DD:EE:01' });
+    expect(extractProfilePrintTargets(androidUsb)).toEqual({
+      usbTarget: { vendorId: 1155, productId: 22304, serialNumber: 'S1' },
+    });
+    expect(extractProfilePrintTargets(usbSerial)).toEqual({
+      transportTarget: { connectionType: 'USB_SERIAL', target: expect.objectContaining(usbSerial) },
+    });
+    expect(extractProfilePrintTargets(winLegacy)).toEqual({});
+    expect(extractProfilePrintTargets({ connectionType: 'ANDROID_USB' })).toEqual({});
+    expect(extractProfilePrintTargets({ connectionType: 'USB_SERIAL', usbVendorId: 1155 })).toEqual({});
+    expect(extractProfilePrintTargets({ connectionType: 'BLUETOOTH_BLE' })).toEqual({});
+    expect(extractProfilePrintTargets({ connectionType: 'IPP' })).toEqual({});
   });
 });

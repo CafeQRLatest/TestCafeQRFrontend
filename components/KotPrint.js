@@ -5,7 +5,11 @@ import { useCurrencySymbol } from '../hooks/useCurrencySymbol';
 import { buildReceiptText, buildKotText, downloadTextAndShare, toDisplayItems, applyLineCustomNames } from '../utils/printUtils';
 import { bitmapToPngBase64, logoUrlToBitmapGrid } from '../utils/logoBitmap';
 import api from '../utils/api';
-import { printUniversal } from '../utils/printGateway';
+import {
+  printUniversal,
+  isNewNonNetworkAndroidProfile,
+  extractProfilePrintTargets,
+} from '../utils/printGateway';
 import { Capacitor } from '@capacitor/core';
 import Cookies from 'js-cookie';
 import { isNativePrintServicePaired } from '../utils/printServiceClient';
@@ -203,6 +207,17 @@ function isNativeAndroid() {
   } catch {
     return false;
   }
+}
+
+function hasNewNonNetworkAndroidProfileForKind(jobKind) {
+  if (!isNativeAndroid()) return false;
+  const docType = String(jobKind || 'bill').toUpperCase();
+  const profiles = readJson('PRINT_PROFILES', []);
+  return profiles.some((p) => {
+    if (!isNewNonNetworkAndroidProfile(p)) return false;
+    const docs = Array.isArray(p?.documents) ? p.documents : [];
+    return docs.length === 0 || docs.includes(docType) || (docType === 'INVOICE' && docs.includes('BILL'));
+  });
 }
 
 function isAndroidPWA() {
@@ -494,10 +509,11 @@ export default function KotPrint({ order, onClose, onPrint, autoPrint = true, ki
           }
         }
 
+        const suppressLegacyIp = hasNewNonNetworkAndroidProfileForKind(kind);
         await printUniversal({
           text,
-          relayUrl: (typeof window !== 'undefined' && localStorage.getItem('PRINT_RELAY_URL')) || undefined,
-          ip: (typeof window !== 'undefined' && localStorage.getItem('PRINTER_IP')) || undefined,
+          relayUrl: suppressLegacyIp ? undefined : ((typeof window !== 'undefined' && localStorage.getItem('PRINT_RELAY_URL')) || undefined),
+          ip: suppressLegacyIp ? undefined : ((typeof window !== 'undefined' && localStorage.getItem('PRINTER_IP')) || undefined),
           port: Number((typeof window !== 'undefined' && localStorage.getItem('PRINTER_PORT')) || 9100),
           codepage: 0,
           allowPrompt: false,
@@ -535,6 +551,14 @@ export default function KotPrint({ order, onClose, onPrint, autoPrint = true, ki
         let masterWinPrinterNames = masterProfiles.filter(p => p.connectionType === 'WINDOWS_QUEUE').map(p => p.windowsPrinterName).filter(Boolean);
         const masterIpPrinters = masterProfiles.filter(p => p.connectionType === 'NETWORK').map(p => ({ ip: p.host, port: Number(p.port || 9100), copies: Math.max(1, Number(p.copies || 1)) })).filter(p => p.ip);
         let masterBtPrinters = masterProfiles.filter(p => p.connectionType === 'BLUETOOTH_COM' || p.connectionType === 'BLUETOOTH').map(p => ({ addr: p.btAddress || p.macAddress || p.comPort, copies: Math.max(1, Number(p.copies || 1)) })).filter(p => p.addr);
+        const masterUsbTargets = masterProfiles.map(p => {
+          const ex = extractProfilePrintTargets(p);
+          return ex.usbTarget ? { target: ex.usbTarget, copies: Math.max(1, Number(p.copies || 1)) } : null;
+        }).filter(Boolean);
+        const masterTransportTargets = masterProfiles.map(p => {
+          const ex = extractProfilePrintTargets(p);
+          return ex.transportTarget ? { target: ex.transportTarget, copies: Math.max(1, Number(p.copies || 1)) } : null;
+        }).filter(Boolean);
 
         for (const addr of masterKotBtAddrs) {
           if (typeof addr === 'string' && addr && !masterBtPrinters.some(b => b.addr === addr)) {
@@ -563,8 +587,8 @@ export default function KotPrint({ order, onClose, onPrint, autoPrint = true, ki
           }
         }
 
-        // On Native Android, always ensure masterBtPrinters has the paired KOT Bluetooth printer if no BT printer was resolved
-        if (isNativeAndroid() && masterBtPrinters.length === 0) {
+        // On Native Android, always ensure masterBtPrinters has the paired KOT Bluetooth printer if no BT/IP/USB/transport printer was resolved
+        if (isNativeAndroid() && masterBtPrinters.length === 0 && masterIpPrinters.length === 0 && masterUsbTargets.length === 0 && masterTransportTargets.length === 0) {
           const defaultBt = readJson('BT_PRINTER_ADDRS_KOT', []);
           const singleBt = typeof window !== 'undefined' ? (localStorage.getItem('BT_PRINTER_ADDR_KOT') || localStorage.getItem('BT_PRINTER_ADDR')) : null;
           if (defaultBt.length > 0) {
@@ -584,7 +608,7 @@ export default function KotPrint({ order, onClose, onPrint, autoPrint = true, ki
         };
         const text = buildKotText(masterOrder, masterProfile);
 
-        const hasMasterTargets = masterWinPrinterNames.length > 0 || masterIpPrinters.length > 0 || masterBtPrinters.length > 0;
+        const hasMasterTargets = masterWinPrinterNames.length > 0 || masterIpPrinters.length > 0 || masterBtPrinters.length > 0 || masterUsbTargets.length > 0 || masterTransportTargets.length > 0;
 
         if (hasMasterTargets || onAndroidPWA || isNativeAndroid()) {
           // 1. Direct Network (LAN IP) printers
@@ -653,8 +677,50 @@ export default function KotPrint({ order, onClose, onPrint, autoPrint = true, ki
             }
           }
 
+          // 3b. Pinned Android USB printers
+          for (const entry of masterUsbTargets) {
+            try {
+              await printUniversal({
+                text,
+                codepage: 0,
+                allowPrompt: false,
+                allowSystemDialog: false,
+                scale,
+                jobKind: 'kot',
+                copies: entry.copies,
+                outputFormat: nativeOutput,
+                document: { ...baseDocument, order: masterOrder },
+                usbTargets: [entry.target],
+                ...getPrintJobMeta(masterOrder, 'kot', `master-kot-usb-${entry.target.vendorId}-${entry.target.productId}`),
+              });
+            } catch (e) {
+              console.warn('[print] master kot usb fail:', e);
+            }
+          }
+
+          // 3c. Phase 4 Android transports (USB_SERIAL, BLUETOOTH_BLE, built-in SDKs, IPP)
+          for (const entry of masterTransportTargets) {
+            try {
+              await printUniversal({
+                text,
+                codepage: 0,
+                allowPrompt: false,
+                allowSystemDialog: false,
+                scale,
+                jobKind: 'kot',
+                copies: entry.copies,
+                outputFormat: nativeOutput,
+                document: { ...baseDocument, order: masterOrder },
+                transportTargets: [entry.target],
+                ...getPrintJobMeta(masterOrder, 'kot', `master-kot-tr-${entry.target.connectionType}`),
+              });
+            } catch (e) {
+              console.warn('[print] master kot transport fail:', e);
+            }
+          }
+
           // 4. Android native or PWA fallback if no specific targets were dispatched
-          if ((isNativeAndroid() || onAndroidPWA) && !masterIpPrinters.length && !masterBtPrinters.length) {
+          if ((isNativeAndroid() || onAndroidPWA) && !masterIpPrinters.length && !masterBtPrinters.length && !masterUsbTargets.length && !masterTransportTargets.length) {
             try {
               await printUniversal({
                 text,
@@ -774,6 +840,14 @@ export default function KotPrint({ order, onClose, onPrint, autoPrint = true, ki
         const routeWinPrinterNames = routeProfiles.filter(p => p.connectionType === 'WINDOWS_QUEUE').map(p => p.windowsPrinterName).filter(Boolean);
         const routeIpPrinters = routeProfiles.filter(p => p.connectionType === 'NETWORK').map(p => ({ ip: p.host, port: Number(p.port || 9100), copies: Math.max(1, Number(r.copies || p.copies || 1)) })).filter(p => p.ip);
         const routeBtPrinters = routeProfiles.filter(p => p.connectionType === 'BLUETOOTH_COM' || p.connectionType === 'BLUETOOTH').map(p => p.btAddress || p.macAddress || p.comPort).filter(Boolean);
+        const routeUsbTargets = routeProfiles.map(p => {
+          const ex = extractProfilePrintTargets(p);
+          return ex.usbTarget ? { target: ex.usbTarget, copies: Math.max(1, Number(r.copies || p.copies || 1)) } : null;
+        }).filter(Boolean);
+        const routeTransportTargets = routeProfiles.map(p => {
+          const ex = extractProfilePrintTargets(p);
+          return ex.transportTarget ? { target: ex.transportTarget, copies: Math.max(1, Number(r.copies || p.copies || 1)) } : null;
+        }).filter(Boolean);
         if (Array.isArray(r.btAddresses)) r.btAddresses.filter(Boolean).forEach(a => routeBtPrinters.push(a));
 
         const routeNet = getRouteNetworkTargets(r);
@@ -783,8 +857,8 @@ export default function KotPrint({ order, onClose, onPrint, autoPrint = true, ki
         const uniqWin = [...new Set(routeWinPrinterNames)];
         const uniqBt = [...new Set(routeBtPrinters)];
 
-        // On Native Android, fall back to default paired Bluetooth KOT printer if route has no explicit Bluetooth/IP target
-        if (isNativeAndroid() && uniqBt.length === 0 && routeIpPrinters.length === 0) {
+        // On Native Android, fall back to default paired Bluetooth KOT printer if route has no explicit Bluetooth/IP/USB/transport target
+        if (isNativeAndroid() && uniqBt.length === 0 && routeIpPrinters.length === 0 && routeUsbTargets.length === 0 && routeTransportTargets.length === 0) {
           const defaultBt = readJson('BT_PRINTER_ADDRS_KOT', []);
           const singleBt = typeof window !== 'undefined' ? (localStorage.getItem('BT_PRINTER_ADDR_KOT') || localStorage.getItem('BT_PRINTER_ADDR')) : null;
           if (defaultBt.length > 0) {
@@ -843,6 +917,40 @@ export default function KotPrint({ order, onClose, onPrint, autoPrint = true, ki
             document: { ...baseDocument, order: routedOrder },
             btAddresses: uniqBt,
             ...getPrintJobMeta(routedOrder, 'kot', `route-bt-${r.id || r.name || uniqBt.join('-')}`),
+          });
+          printedRoute = true;
+        }
+
+        for (const entry of routeUsbTargets) {
+          await printUniversal({
+            text,
+            codepage: 0,
+            allowPrompt: false,
+            allowSystemDialog: false,
+            scale,
+            jobKind: 'kot',
+            copies: entry.copies,
+            outputFormat: nativeOutput,
+            document: { ...baseDocument, order: routedOrder },
+            usbTargets: [entry.target],
+            ...getPrintJobMeta(routedOrder, 'kot', `route-usb-${r.id || r.name || entry.target.vendorId}`),
+          });
+          printedRoute = true;
+        }
+
+        for (const entry of routeTransportTargets) {
+          await printUniversal({
+            text,
+            codepage: 0,
+            allowPrompt: false,
+            allowSystemDialog: false,
+            scale,
+            jobKind: 'kot',
+            copies: entry.copies,
+            outputFormat: nativeOutput,
+            document: { ...baseDocument, order: routedOrder },
+            transportTargets: [entry.target],
+            ...getPrintJobMeta(routedOrder, 'kot', `route-tr-${r.id || r.name || entry.target.connectionType}`),
           });
           printedRoute = true;
         }
@@ -933,10 +1041,11 @@ export default function KotPrint({ order, onClose, onPrint, autoPrint = true, ki
             console.error(e);
           }
         } else {
+          const suppressLegacyKotIp = hasNewNonNetworkAndroidProfileForKind('kot');
           await printUniversal({
             text,
-            relayUrl: (typeof window !== 'undefined' && localStorage.getItem('PRINT_RELAY_URL')) || undefined,
-            ip: (typeof window !== 'undefined' && localStorage.getItem('PRINTER_IP')) || undefined,
+            relayUrl: suppressLegacyKotIp ? undefined : ((typeof window !== 'undefined' && localStorage.getItem('PRINT_RELAY_URL')) || undefined),
+            ip: suppressLegacyKotIp ? undefined : ((typeof window !== 'undefined' && localStorage.getItem('PRINTER_IP')) || undefined),
             port: Number((typeof window !== 'undefined' && localStorage.getItem('PRINTER_PORT')) || 9100),
             allowPrompt: false,
             allowSystemDialog,

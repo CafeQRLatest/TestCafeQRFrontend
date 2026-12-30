@@ -7,20 +7,81 @@ import { isNativePrintServicePaired, submitNativePrintJob } from './printService
 let lastHubProbeFail = 0;
 let cachedDiscoveredHubPrinter: string | null = null;
 
-const PHASE4_ANDROID_TRANSPORTS = new Set([
-  'USB_SERIAL',
-  'BLUETOOTH_BLE',
+const BUILTIN_SDK_TRANSPORTS = new Set([
   'SUNMI_INTERNAL',
   'IMIN_INTERNAL',
   'EPSON_EPOS',
   'STAR_PRNT',
   'PAX_INTERNAL',
   'CLOVER_INTERNAL',
+]);
+
+const PHASE4_ANDROID_TRANSPORTS = new Set([
+  'USB_SERIAL',
+  'BLUETOOTH_BLE',
   'IPP',
+  ...BUILTIN_SDK_TRANSPORTS,
 ]);
 
 type UsbTarget = { vendorId: number; productId: number; serialNumber?: string };
 type TransportTarget = { connectionType: string; target: Record<string, any> };
+
+export function isNewNonNetworkAndroidProfile(profile: any): boolean {
+  if (!profile || profile.enabled === false) return false;
+  const conn = String(profile.connectionType || '').toUpperCase();
+  if (conn === 'ANDROID_USB' || conn === 'USB_SERIAL') {
+    return Number(profile.usbVendorId) > 0 && Number(profile.usbProductId) > 0;
+  }
+  if (conn === 'BLUETOOTH_BLE') {
+    return Boolean(profile.btAddress || profile.macAddress);
+  }
+  if (conn === 'IPP') {
+    return Boolean(profile.host || profile.ippUrl);
+  }
+  return BUILTIN_SDK_TRANSPORTS.has(conn);
+}
+
+export function isAndroidCapableProfile(profile: any): boolean {
+  if (!profile || profile.enabled === false) return false;
+  const conn = String(profile.connectionType || '').toUpperCase();
+  if ((conn === 'BLUETOOTH' || conn === 'BLUETOOTH_COM') && (profile.btAddress || profile.macAddress)) {
+    return true;
+  }
+  if (conn === 'NETWORK' && profile.host) {
+    return true;
+  }
+  return isNewNonNetworkAndroidProfile(profile);
+}
+
+export function extractProfilePrintTargets(profile: any): {
+  ip?: string;
+  port?: number;
+  btAddress?: string;
+  usbTarget?: UsbTarget;
+  transportTarget?: TransportTarget;
+} {
+  if (!profile || profile.enabled === false) return {};
+  const conn = String(profile.connectionType || '').toUpperCase();
+  if ((conn === 'BLUETOOTH' || conn === 'BLUETOOTH_COM') && (profile.btAddress || profile.macAddress)) {
+    return { btAddress: profile.btAddress || profile.macAddress };
+  }
+  if (conn === 'NETWORK' && profile.host) {
+    return { ip: profile.host, port: Number(profile.port || 9100) };
+  }
+  if (conn === 'ANDROID_USB' && Number(profile.usbVendorId) > 0 && Number(profile.usbProductId) > 0) {
+    return {
+      usbTarget: {
+        vendorId: Number(profile.usbVendorId),
+        productId: Number(profile.usbProductId),
+        serialNumber: profile.usbSerialNumber ? String(profile.usbSerialNumber) : undefined,
+      },
+    };
+  }
+  if (PHASE4_ANDROID_TRANSPORTS.has(conn) && isNewNonNetworkAndroidProfile(profile)) {
+    return { transportTarget: { connectionType: conn, target: { ...profile } } };
+  }
+  return {};
+}
 
 type Options = {
   text: string;
@@ -617,21 +678,11 @@ async function printUniversalNow(opts: Options) {
         Boolean(opts.transportTargets?.length);
 
       const pushProfileTarget = (profile: any) => {
-        if (!profile || profile.enabled === false) return;
-        const conn = String(profile.connectionType || '').toUpperCase();
-        if ((conn === 'BLUETOOTH' || conn === 'BLUETOOTH_COM') && (profile.btAddress || profile.macAddress)) {
-          btTargets.push(profile.btAddress || profile.macAddress);
-        } else if (conn === 'NETWORK' && profile.host) {
-          netTargets.push({ host: profile.host, port: Number(profile.port || 9100) });
-        } else if (conn === 'ANDROID_USB' && Number(profile.usbVendorId) > 0 && Number(profile.usbProductId) > 0) {
-          usbTargets.push({
-            vendorId: Number(profile.usbVendorId),
-            productId: Number(profile.usbProductId),
-            serialNumber: profile.usbSerialNumber ? String(profile.usbSerialNumber) : undefined,
-          });
-        } else if (PHASE4_ANDROID_TRANSPORTS.has(conn)) {
-          transportTargets.push({ connectionType: conn, target: { ...profile } });
-        }
+        const extracted = extractProfilePrintTargets(profile);
+        if (extracted.btAddress) btTargets.push(extracted.btAddress);
+        else if (extracted.ip) netTargets.push({ host: extracted.ip, port: extracted.port ?? 9100 });
+        else if (extracted.usbTarget) usbTargets.push(extracted.usbTarget);
+        else if (extracted.transportTarget) transportTargets.push(extracted.transportTarget);
       };
 
       if (!btTargets.length && !hasExplicitTarget) {

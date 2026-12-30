@@ -2,7 +2,11 @@ import Cookies from 'js-cookie';
 import { Capacitor } from '@capacitor/core';
 import api from './api';
 import { isKnownOffline } from './networkState';
-import { printUniversal } from './printGateway';
+import {
+  printUniversal,
+  isAndroidCapableProfile,
+  extractProfilePrintTargets,
+} from './printGateway';
 import { buildKotText, buildReceiptText, applyLineCustomNames } from './printUtils';
 import { bitmapToPngBase64, logoUrlToBitmapGrid } from './logoBitmap';
 import { isNativePrintServicePaired } from './printServiceClient';
@@ -50,10 +54,7 @@ function hasAndroidPrinterConfig() {
     return true;
   }
   const profiles = readJsonArray('PRINT_PROFILES');
-  return profiles.some(p => p && p.enabled !== false && (
-    ((p.connectionType === 'BLUETOOTH' || p.connectionType === 'BLUETOOTH_COM') && (p.btAddress || p.macAddress)) ||
-    (p.connectionType === 'NETWORK' && p.host)
-  ));
+  return profiles.some(p => isAndroidCapableProfile(p));
 }
 
 export function isAndroidPrintStationEnabled() {
@@ -117,10 +118,7 @@ export function hasActiveLocalPrinter(kind = 'kot') {
     if (hasLegacyNet) return true;
 
     const profiles = readJsonArray('PRINT_PROFILES');
-    const activeProfiles = profiles.filter(p => p && p.enabled !== false && (
-      ((p.connectionType === 'BLUETOOTH' || p.connectionType === 'BLUETOOTH_COM') && (p.btAddress || p.macAddress)) ||
-      (p.connectionType === 'NETWORK' && p.host)
-    ));
+    const activeProfiles = profiles.filter(p => isAndroidCapableProfile(p));
     if (!activeProfiles.length) return false;
 
     if (k === 'kot') {
@@ -487,6 +485,8 @@ async function printClaimedJob(job) {
     let targetPort = undefined;
     let targetBt = undefined;
     let targetWin = undefined;
+    let targetUsb = undefined;
+    let targetTransports = undefined;
 
     if (normalized.printerProfileId && typeof window !== 'undefined') {
       try {
@@ -494,13 +494,20 @@ async function printClaimedJob(job) {
         const profiles = rawProfiles ? JSON.parse(rawProfiles) : [];
         const matchedProfile = Array.isArray(profiles) ? profiles.find(p => p?.id === normalized.printerProfileId) : null;
         if (matchedProfile) {
-          if (matchedProfile.connectionType === 'NETWORK' && matchedProfile.host) {
-            targetIp = matchedProfile.host;
-            targetPort = Number(matchedProfile.port || 9100);
-          } else if ((matchedProfile.connectionType === 'BLUETOOTH' || matchedProfile.connectionType === 'BLUETOOTH_COM') && (matchedProfile.btAddress || matchedProfile.macAddress)) {
-            targetBt = [matchedProfile.btAddress || matchedProfile.macAddress];
-          } else if (matchedProfile.connectionType === 'WINDOWS_QUEUE' && matchedProfile.windowsPrinterName) {
+          if (matchedProfile.connectionType === 'WINDOWS_QUEUE' && matchedProfile.windowsPrinterName) {
             targetWin = [matchedProfile.windowsPrinterName];
+          } else {
+            const extracted = extractProfilePrintTargets(matchedProfile);
+            if (extracted.ip) {
+              targetIp = extracted.ip;
+              targetPort = extracted.port ?? 9100;
+            } else if (extracted.btAddress) {
+              targetBt = [extracted.btAddress];
+            } else if (extracted.usbTarget) {
+              targetUsb = [extracted.usbTarget];
+            } else if (extracted.transportTarget) {
+              targetTransports = [extracted.transportTarget];
+            }
           }
         }
       } catch { }
@@ -517,6 +524,8 @@ async function printClaimedJob(job) {
       port: targetPort,
       btAddresses: targetBt,
       winPrinterNames: targetWin,
+      usbTargets: targetUsb,
+      transportTargets: targetTransports,
       document: {
         order: normalized.order,
         restaurant: profile,

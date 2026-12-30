@@ -2,12 +2,31 @@
 // KOT Routing Config — stored in localStorage AND synced to print_configurations table
 // Schema: print_configurations { scope_type='terminal'|'org', scope_id, settings_json }
 
+import { extractProfilePrintTargets } from './printGateway';
+
 export type PrinterTarget =
   | { type: 'winspool'; printerName: string }
   | { type: 'android-bt'; address: string; nameHint?: string }
+  | { type: 'android-usb'; vendorId: number; productId: number; serialNumber?: string | null; nameHint?: string }
+  | { type: 'android-transport'; connectionType: string; target: Record<string, any>; nameHint?: string }
   | { type: 'network'; host: string; port: number; nameHint?: string }
   | { type: 'webusb'; vendorId: number; productId: number; serialNumber?: string | null }
   | { type: 'webserial'; portIndex: number };
+
+function pushNewAndroidProfileTarget(list: PrinterTarget[], prof: any) {
+  const ex = extractProfilePrintTargets(prof);
+  if (ex.usbTarget) {
+    const { vendorId, productId, serialNumber } = ex.usbTarget;
+    if (!list.some(p => p.type === 'android-usb' && p.vendorId === vendorId && p.productId === productId && (p.serialNumber || '') === (serialNumber || ''))) {
+      list.push({ type: 'android-usb', vendorId, productId, serialNumber: serialNumber || null, nameHint: prof.name });
+    }
+  } else if (ex.transportTarget) {
+    const { connectionType, target } = ex.transportTarget;
+    if (!list.some(p => p.type === 'android-transport' && p.connectionType === connectionType && p.target?.id === target?.id)) {
+      list.push({ type: 'android-transport', connectionType, target, nameHint: prof.name });
+    }
+  }
+}
 
 /** A kitchen station maps one or more menu category IDs → one or more printers */
 export type KitchenStation = {
@@ -89,6 +108,8 @@ export function getPrintRouting(): PrintRoutingConfig {
         if (!defaultKotPrinters.some(p => p.type === 'network' && p.host === prof.host)) {
           defaultKotPrinters.push({ type: 'network' as const, host: prof.host, port: Number(prof.port || 9100), nameHint: prof.name });
         }
+      } else if (prof) {
+        pushNewAndroidProfileTarget(defaultKotPrinters, prof);
       }
     });
 
@@ -110,6 +131,8 @@ export function getPrintRouting(): PrintRoutingConfig {
         if (!billPrinters.some(p => p.type === 'android-bt' && p.address === addr)) {
           billPrinters.push({ type: 'android-bt' as const, address: addr, nameHint: prof.name });
         }
+      } else if (prof) {
+        pushNewAndroidProfileTarget(billPrinters, prof);
       }
     });
 
@@ -138,6 +161,8 @@ export function getPrintRouting(): PrintRoutingConfig {
           if (!masterKotPrinters.some(p => p.type === 'winspool' && p.printerName === prof.windowsPrinterName)) {
             masterKotPrinters.push({ type: 'winspool' as const, printerName: prof.windowsPrinterName });
           }
+        } else {
+          pushNewAndroidProfileTarget(masterKotPrinters, prof);
         }
       }
     });
@@ -179,6 +204,8 @@ export function getPrintRouting(): PrintRoutingConfig {
                 if (!printerTargets.some(p => p.type === 'winspool' && p.printerName === prof.windowsPrinterName)) {
                   printerTargets.push({ type: 'winspool' as const, printerName: prof.windowsPrinterName });
                 }
+              } else {
+                pushNewAndroidProfileTarget(printerTargets, prof);
               }
             }
           });
