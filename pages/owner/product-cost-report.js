@@ -106,6 +106,9 @@ function ProductCostReportContent() {
   const [warehouses, setWarehouses] = useState([]);
   const [productId, setProductId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
+  const [variantId, setVariantId] = useState('');
+  // Kept apart from the report so the variant picker stays while the report reloads.
+  const [variants, setVariants] = useState([]);
   const [dateFrom, setDateFrom] = useState(dayStr(false, 30));
   const [dateTo, setDateTo] = useState(dayStr(true));
   const [report, setReport] = useState(null);
@@ -146,15 +149,22 @@ function ProductCostReportContent() {
     : undefined);
 
   useEffect(() => {
-    if (!productId) { setReport(null); return; }
+    // Drop the previous rows at once, so they can't be shown or exported under the new selection.
+    setReport(null);
+    if (!productId) return;
     let cancelled = false;
     setLoading(true);
     setError('');
     const params = { from: toIso(dateFrom), to: toIso(dateTo, true) };
     if (warehouseId) params.warehouseId = warehouseId;
+    if (variantId) params.variantId = variantId;
     if (activeOrgId) params.orgId = activeOrgId;
     api.get(`/api/v1/costing/products/${productId}/cost-detail`, { params })
-      .then(res => { if (!cancelled) setReport(res.data?.data || null); })
+      .then(res => {
+        if (cancelled) return;
+        setReport(res.data?.data || null);
+        setVariants(res.data?.data?.variants || []);
+      })
       .catch(err => {
         if (cancelled) return;
         setReport(null);
@@ -162,7 +172,7 @@ function ProductCostReportContent() {
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [productId, warehouseId, dateFrom, dateTo, activeOrgId, timezone]);
+  }, [productId, variantId, warehouseId, dateFrom, dateTo, activeOrgId, timezone]);
 
   const productOptions = useMemo(() => [
     { value: '', label: 'Select a product…' },
@@ -177,6 +187,13 @@ function ProductCostReportContent() {
     ...warehouses.map(w => ({ value: w.id, label: w.name })),
   ], [warehouses]);
 
+  const chooseProduct = (id) => { setProductId(id); setVariantId(''); setVariants([]); };
+  const variantOptions = useMemo(() => [
+    { value: '', label: 'All Variants' },
+    ...variants.map(v => ({ value: v.id, label: v.name })),
+  ], [variants]);
+  const variantName = variants.find(v => String(v.id) === String(variantId))?.name || '';
+
   const whName = (id) => warehouses.find(w => String(w.id) === String(id))?.name || '—';
   const money = (v, dp = decimals) => (v === null || v === undefined)
     ? '—'
@@ -185,6 +202,12 @@ function ProductCostReportContent() {
 
   const rows = useMemo(() => (report?.lines || []).map(l => ({ ...l, id: l.ledgerId })), [report]);
   const hasVariants = rows.some(r => r.variantId);
+  // Void rows are part of the Stock In / Out totals; the cards say how much of each total they are.
+  const voided = useMemo(() => rows.reduce((t, r) => {
+    if (!String(r.transactionType || '').includes('VOID')) return t;
+    const q = Number(r.quantityChange || 0);
+    return q > 0 ? { ...t, in: t.in + q } : { ...t, out: t.out - q };
+  }, { in: 0, out: 0 }), [rows]);
   const selectedProduct = products.find(p => String(p.id) === String(productId));
 
   const viewCounts = useMemo(() => ({
@@ -300,6 +323,7 @@ function ProductCostReportContent() {
       ['Product', selectedProduct?.name || ''],
       ['Period', `${dateFrom.replace('T', ' ')} to ${dateTo.replace('T', ' ')}`],
       ['Warehouse', warehouseId ? whName(warehouseId) : 'All Warehouses'],
+      ...(variants.length ? [['Variant', variantName || 'All Variants']] : []),
       ['Filter', filterLabel],
       ['Costing Method', METHOD_LABELS[report?.costingMethod] || report?.costingMethod || ''],
       ['Opening Cost', report?.openingCost ?? ''],
@@ -313,7 +337,8 @@ function ProductCostReportContent() {
     // Totals row aligned under the Qty and Line Value columns.
     const pad = hasVariants ? 5 : 4;
     const totals = [`Total (${visibleRows.length} movements)`, ...Array(pad - 1).fill(''),
-      visibleTotals.qty, '', '', visibleTotals.value, '', ''].map(esc).join(',');
+      // Trim binary floating-point noise such as 0.30000000000000004.
+      Number(visibleTotals.qty.toFixed(6)), '', '', Number(visibleTotals.value.toFixed(6)), '', ''].map(esc).join(',');
     saveCsvText([...summary, '', head.map(esc).join(','), ...lines, totals].join('\n'), `product-cost_${(selectedProduct?.name || 'product').replace(/[^a-z0-9]+/gi, '-')}_${dateFrom.slice(0, 10)}_${dateTo.slice(0, 10)}.csv`)
       .catch((e) => {
         console.error('CSV export failed:', e);
@@ -329,8 +354,13 @@ function ProductCostReportContent() {
       <div className="report-container">
         <div className="filters-bar">
           <div className="product-filter">
-            <NiceSelect options={productOptions} value={productId} onChange={setProductId} placeholder="Select a product…" />
+            <NiceSelect options={productOptions} value={productId} onChange={chooseProduct} placeholder="Select a product…" />
           </div>
+          {variants.length > 0 && (
+            <div className="wh-filter-group">
+              <NiceSelect options={variantOptions} value={variantId} onChange={setVariantId} />
+            </div>
+          )}
           <div className="hist-dates">
             <PremiumDateTimePicker value={dateFrom} onChange={setDateFrom} themeColor="#f97316" />
             <span className="h-filter-sep">to</span>
@@ -367,7 +397,7 @@ function ProductCostReportContent() {
                   <FaInfoCircle />
                 </button>
               </span>
-              <span className="s-value text">{METHOD_LABELS[report.costingMethod] || report.costingMethod || 'Weighted Average'}</span>
+              <span className="s-value text">{METHOD_LABELS[report.costingMethod] || report.costingMethod || '—'}</span>
             </div>
             <div className="s-card">
               <span className="s-label"><FaPlayCircle /> Opening Cost</span>
@@ -377,12 +407,12 @@ function ProductCostReportContent() {
             <div className="s-card in">
               <span className="s-label"><FaArrowDown /> Stock In</span>
               <span className="s-value pos">+{qty(report.qtyIn)}</span>
-              <span className="s-sub">{money(report.valueIn)} value</span>
+              <span className="s-sub">{money(report.valueIn)} value{voided.in > 0 ? ` · incl. ${qty(voided.in)} from voids` : ''}</span>
             </div>
             <div className="s-card out">
               <span className="s-label"><FaArrowUp /> Stock Out</span>
               <span className="s-value neg">−{qty(report.qtyOut)}</span>
-              <span className="s-sub">{money(report.valueOut)} value</span>
+              <span className="s-sub">{money(report.valueOut)} value{voided.out > 0 ? ` · incl. ${qty(voided.out)} from voids` : ''}</span>
             </div>
             <div className="s-card">
               <span className="s-label"><FaFlagCheckered /> Closing Cost</span>
@@ -424,7 +454,20 @@ function ProductCostReportContent() {
           );
         })()}
 
-        {productId && report && !loading && report.currentCost != null && !rows.some(r => r.costed) && (
+        {productId && report && report.recipeItem && (
+          <div className="hint" style={{ marginBottom: 20 }}>
+            <FaInfoCircle /> This is a recipe item: its sales take stock and cost from the ingredients, so they are not listed here.
+            Select an ingredient to see them.
+          </div>
+        )}
+
+        {productId && report && !variantId && variants.length > 0 && (
+          <div className="hint" style={{ marginBottom: 20 }}>
+            <FaInfoCircle /> Cost is kept per variant. Choose a variant above to see its opening, closing and current cost.
+          </div>
+        )}
+
+        {productId && report && !loading && !report.recipeItem && (variantId || !variants.length) && report.currentCost != null && !rows.some(r => r.costed) && (
           <div className="hint" style={{ marginBottom: 20 }}>
             <FaInfoCircle /> No purchase or other costed movement in this period. The current cost of {money(report.currentCost)} is the
             opening cost taken from the product&apos;s Cost Price when inventory costing was enabled, or was set by a movement outside this period.
