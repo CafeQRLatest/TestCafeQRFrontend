@@ -676,17 +676,27 @@ export default function SalesHistoryPage() {
   const triggerCancelOrder = async () => {
     if (!cancelOrder) return;
     setActionBusy(cancelOrder.id);
+    // A merged bill is cancelled order by order, so a failure part way has to say how far it got.
+    const members = cancelOrder.members || [cancelOrder];
+    let done = 0;
     try {
-      await api.post(`/api/v1/orders/${cancelOrder.id}/cancel`, {
-        reason: cancelReason || 'Order cancelled from Sales History'
-      });
+      for (const member of members) {
+        await api.post(`/api/v1/orders/${member.id}/cancel`, {
+          reason: cancelReason || 'Order cancelled from Sales History'
+        });
+        done += 1;
+      }
       setCancelOrder(null);
-      notify('success', 'Order cancelled successfully');
-      fetchHistoryOrders(historyPage.number || 0);
-      fetchLiveOrders();
+      notify('success', members.length > 1 ? `${members.length} orders cancelled` : 'Order cancelled successfully');
     } catch (e) {
-      notify('error', 'Failed to cancel order: ' + (e.response?.data?.message || e.message));
+      if (done > 0) setCancelOrder(null);
+      const progress = members.length > 1 ? ` (${done} of ${members.length} orders were cancelled)` : '';
+      notify('error', 'Failed to cancel order: ' + (e.response?.data?.message || e.message) + progress);
     } finally {
+      if (done > 0) {
+        fetchHistoryOrders(historyPage.number || 0);
+        fetchLiveOrders();
+      }
       setActionBusy(null);
     }
   };
@@ -1300,11 +1310,7 @@ export default function SalesHistoryPage() {
                     })()}
 
                     {/* Row 4: Compact Items List */}
-                    {merged && (
-                      <div style={{ fontSize: 10.5, color: '#334155', fontWeight: 600 }}>
-                        {merged.tables} · {merged.note}
-                      </div>
-                    )}
+                    {merged?.warning && <div style={{ fontSize: 10.5, color: '#b91c1c', fontWeight: 600 }}>{merged.warning}</div>}
                     {!merged && items.length > 0 && (
                       <div style={{
                         display: 'flex',
@@ -1533,6 +1539,7 @@ export default function SalesHistoryPage() {
                               </span>
                             )}
                           </div>
+                          {merged?.warning && <div style={{ fontSize: 11, color: '#b91c1c', marginTop: 2 }}>{merged.warning}</div>}
                         </td>
                         <td>
                           <HistRowDate>
@@ -1544,7 +1551,7 @@ export default function SalesHistoryPage() {
                           <td><strong>{histCustomerLabel(order)}</strong></td>
                         )}
                         <td><span style={{ fontWeight: 600, color: '#475569' }}>{histFulfillmentLabel(order)}</span></td>
-                        <td>{merged ? <span style={{ fontSize: 11, color: '#475569' }}>{merged.tables} · {merged.note}</span> : <HistItemsPill>{(items || []).length}</HistItemsPill>}</td>
+                        <td><HistItemsPill>{merged ? merged.items : (items || []).length}</HistItemsPill></td>
                         <td><strong>{money(merged ? merged.total : histOrderTotal(order), sym, currencyDecimals)}</strong></td>
                         <td>
                           <HistStatusBadge style={{ background: colors.bg, color: colors.color, borderColor: colors.border }}>
@@ -1656,18 +1663,10 @@ export default function SalesHistoryPage() {
             billGroupId={billDetailId}
             money={(value) => money(value, sym, currencyDecimals)}
             onClose={() => setBillDetailId(null)}
-            actions={() => [
-              canPrintOrder !== false && { label: 'Print', onClick: (member) => handlePrintBill(member) },
-              { label: 'Invoice', onClick: async (member) => {
-                try {
-                  await downloadInvoicePdf(member);
-                } catch (err) {
-                  notify('error', 'Failed to generate invoice: ' + (err.message || 'Unknown error'));
-                }
-              } },
-              { label: 'Edit', onClick: (member) => { setBillDetailId(null); setEditingOrder(member); } },
-              canCancelOrder && { label: 'Cancel order', onClick: (member) => { setBillDetailId(null); setCancelReason(''); setCancelOrder(member); } },
-            ].filter(Boolean)}
+            config={config}
+            onView={(member, type) => setViewingDoc({ order: member, type })}
+            onEdit={(member) => { setBillDetailId(null); setEditingOrder(member); }}
+            onCancel={canCancelOrder ? (members) => { setBillDetailId(null); setCancelReason(''); setCancelOrder({ id: members[0].id, members }); } : undefined}
           />
         )}
 
@@ -1701,7 +1700,7 @@ export default function SalesHistoryPage() {
         {cancelOrder && (
           <ModalOverlay onClick={() => setCancelOrder(null)}>
             <ModalContent onClick={e => e.stopPropagation()}>
-              <p>Are you sure you want to cancel this order? This action will void any pending invoices and return ingredients to stock.</p>
+              <p>Are you sure you want to cancel {cancelOrder.members ? `all ${cancelOrder.members.length} orders on this merged bill` : 'this order'}? This action will void any pending invoices and return ingredients to stock.</p>
               <textarea
                 value={cancelReason}
                 onChange={e => setCancelReason(e.target.value)}

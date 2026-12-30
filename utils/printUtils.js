@@ -2,6 +2,7 @@
 const ESC = "\x1b";
 const GS = "\x1d";
 
+import { billSectionHeading } from './combinedBill';
 import { readBoldFromLocalStorage } from "./printBoldOptions";
 import { formatTzDate } from './timezoneUtils';
 import { buildUpiUri, buildEscposQrCommands } from './upiQrGenerator';
@@ -961,8 +962,7 @@ export function buildReceiptText(order, bill, restaurantProfile) {
     };
     if (sections) {
       sections.forEach((section) => {
-        const heading = [section.tableLabel && `Table ${section.tableLabel}`, section.invoiceNo || section.orderNo]
-          .filter(Boolean).join(' - ');
+        const heading = billSectionHeading(section);
         wrapText(heading, W).forEach((l) => lines.push(withMargins(l, layout)));
         toDisplayItems(applyLineCustomNames(section, "RECEIPT")).forEach(pushItem);
         lines.push(withMargins(kvLine("Order total:", fmtRate(section.total), W), layout));

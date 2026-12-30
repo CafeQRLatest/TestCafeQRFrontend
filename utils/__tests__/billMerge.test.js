@@ -16,7 +16,7 @@ describe('getBillCandidates', () => {
       mk({ id: 'grouped', billGroupId: 'g' }),
       mk({ id: 'takeaway', fulfillmentType: 'TAKEAWAY' }),
     ];
-    expect(getBillCandidates(list, list[0], ['queued']).map((o) => o.id)).toEqual(['billed']);
+    expect(getBillCandidates(list, list[0], ['queued']).map((o) => o.id)).toEqual(['billed', 'takeaway']);
   });
 
   it('returns nothing when the target itself cannot be merged', () => {
@@ -78,7 +78,11 @@ describe('billRowLabel', () => {
     // In the cancelled list the row is that one cancelled order, not the bill.
     expect(billRowLabel({ billGroupId: 'b', orderStatus: 'CANCELLED', billTotal: 60 })).toBeNull();
     const row = { billGroupId: 'b', billNo: 'MB-1', billOrderCount: 2, billTotal: 150, billTableLabel: 'T1 + T2', billHasCancelled: false };
-    expect(billRowLabel(row)).toEqual({ title: 'Merged bill MB-1', total: 150, tables: 'T1 + T2', note: '2 orders' });
+    expect(billRowLabel(row)).toEqual({ title: 'MB-1', total: 150, tables: 'T1 + T2', note: '2 orders', items: 0, warning: '' });
+    expect(billRowLabel({ ...row, billHasCancelled: true }).warning).toBe('has cancelled');
+    expect(billRowLabel({ ...row, billItemCount: 3 }).items).toBe(3);
     expect(billRowLabel({ ...row, billHasCancelled: true }).note).toBe('2 orders, has cancelled');
+    expect(billRowLabel({ ...row, billOrderNos: 'SO-1, SO-2' }).note).toBe('SO-1, SO-2');
+    expect(billRowLabel({ ...row, billOrderNos: 'SO-1, SO-2', billHasCancelled: true }).note).toBe('SO-1, SO-2, has cancelled');
   });
 });

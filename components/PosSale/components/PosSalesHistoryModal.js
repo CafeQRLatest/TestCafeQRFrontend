@@ -412,12 +412,6 @@ export default function PosSalesHistoryModal({ open, onClose, currencySym = '', 
             billGroupId={billDetailId}
             money={(value) => `${currencySym}${Number(value || 0).toFixed(currencyDecimals)}`}
             onClose={() => setBillDetailId(null)}
-            actions={() => (onPrint && canPrintOrder !== false
-              ? [
-                { label: 'Print bill', onClick: (member) => onPrint({ id: member.id, orderNo: member.orderNo }, 'bill') },
-                { label: 'Print KOT', onClick: (member) => onPrint({ id: member.id, orderNo: member.orderNo }, 'kot') },
-              ]
-              : [])}
           />
         </div>
       )}

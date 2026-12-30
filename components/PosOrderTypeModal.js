@@ -612,7 +612,7 @@ function LiveOrderBoardView({
                       type="button"
                       className="lob-merge-bill"
                       disabled={isThisOrderBusy}
-                      title="Pay several table orders together"
+                      title="Pay several orders together"
                       onClick={() => onMergeBill(order)}
                       style={{ order: -1, width: '100%', height: 28, borderRadius: 9, border: '1.5px solid #fdba74', background: '#ffffff', color: '#c2410c', fontFamily: 'inherit', fontSize: 11.5, fontWeight: 700, cursor: isThisOrderBusy ? 'not-allowed' : 'pointer' }}
                     >
@@ -1756,6 +1756,24 @@ export default function PosOrderTypeModal({
     } catch (e) {
       notify('error', 'Failed to queue print job: ' + (e.response?.data?.message || e.message));
     }
+  };
+
+  // Orders are cancelled one at a time, so a failure part-way leaves the earlier ones cancelled.
+  const handleCancelMergedOrders = async (orders, reason) => {
+    let done = 0;
+    try {
+      for (const order of orders) {
+        await api.post(`/api/v1/orders/${order.id}/cancel`, { reason });
+        done += 1;
+      }
+      notify('success', `${done} orders cancelled`);
+    } catch (e) {
+      notify('error', `${e.response?.data?.message || e.message} (${done} of ${orders.length} orders were cancelled)`);
+      if (done === 0) return;
+    }
+    setBillMerge(null);
+    fetchLiveOrders();
+    onRefreshTables?.();
   };
 
   const handleConfirmBill = async (dialogPayload) => {
@@ -2983,7 +3001,7 @@ export default function PosOrderTypeModal({
                           openBillMerge(orderToMerge);
                         }}
                         style={{ padding: '12px 16px', borderRadius: 12, border: '1.5px solid #fdba74', background: '#ffffff', color: '#c2410c', fontSize: 13, fontWeight: 700, fontFamily: 'inherit', whiteSpace: 'nowrap', cursor: isModalOrderBusy ? 'not-allowed' : 'pointer' }}
-                        title="Pay several table orders together"
+                        title="Pay several orders together"
                       >
                         Merge bill
                       </button>
@@ -3023,11 +3041,12 @@ export default function PosOrderTypeModal({
           target={billMerge.target}
           candidates={billMerge.candidates}
           money={billMoney}
+          onCancelOrders={canCancelOrder ? handleCancelMergedOrders : null}
           actions={canPrintOrder === false ? null : (preview) => (
             <button
               type="button"
               onClick={() => handlePrintMergedBill(preview)}
-              style={{ padding: '10px 16px', borderRadius: 10, border: '1px solid #cbd5e1', background: '#ffffff', color: '#0f172a', fontWeight: 700, cursor: 'pointer' }}
+              style={{ padding: '10px 18px', borderRadius: 10, border: '1px solid #ea580c', background: '#ffedd5', color: '#c2410c', fontFamily: 'inherit', fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}
             >
               Print bill
             </button>

@@ -5,15 +5,33 @@ const pick = (order, camel, snake) => order?.[camel] ?? order?.[snake];
 const upper = (v) => String(v ?? '').toUpperCase();
 const branchOf = (order) => order?.orgId ?? order?.org_id ?? order?.branchId ?? order?.branch_id;
 const tableOf = (order) => order?.tableLabel || order?.table_label || order?.tableNumber || order?.table_number || '';
+const typeOf = (order) => upper(pick(order, 'fulfillmentType', 'fulfillment_type')) || 'DINE_IN';
 
-/** A running, unpaid DINE_IN table order (billed ones included) that the server already knows about. */
+/** "Takeaway" / "Delivery" / "Counter": what to call an order that has no table. */
+export function billTypeLabel(order) {
+  return { TAKEAWAY: 'Takeaway', DELIVERY: 'Delivery' }[typeOf(order)] || 'Counter';
+}
+
+/** The order's table numbers, or its type when it has no table. */
+export function billPlaceLabels(order) {
+  const tables = String(tableOf(order)).split(/\s*[+,]\s*/).filter(Boolean);
+  return tables.length > 0 ? tables : [billTypeLabel(order)];
+}
+
+/** The order type every order shares, or MIXED. */
+export function billFulfillmentType(orders) {
+  const types = new Set((orders || []).map(typeOf));
+  if (types.size > 1) return 'MIXED';
+  return [...types][0] || 'DINE_IN';
+}
+
+/** A running, unpaid order of any type (billed ones included) that the server already knows about. */
 export function isBillCandidate(order) {
   if (!order || order.offline) return false;
   if (pick(order, 'billGroupId', 'bill_group_id')) return false;
   if (['PAID', 'PARTIAL'].includes(upper(pick(order, 'paymentStatus', 'payment_status')))) return false;
   if (['COMPLETED', 'CANCELLED', 'VOID', 'MERGED', 'PAID'].includes(upper(pick(order, 'orderStatus', 'order_status')))) return false;
-  if (upper(pick(order, 'fulfillmentType', 'fulfillment_type')) !== 'DINE_IN') return false;
-  return Boolean(pick(order, 'tableNumber', 'table_number') || pick(order, 'tableId', 'table_id'));
+  return true;
 }
 
 /** Orders that can share a bill with `target`. `queuedIds` are orders with changes not yet synced. */
@@ -41,7 +59,7 @@ export function buildBillDialogOrder(preview) {
     id: `bill-${orders.map((o) => o.id).join('-')}`,
     orderNo: 'Merged bill',
     orgId: orders[0]?.orgId,
-    fulfillmentType: 'DINE_IN',
+    fulfillmentType: billFulfillmentType(orders),
     tableNumber: orders.map(tableOf).filter(Boolean).join(' + '),
     customerId: withCustomer.customerId,
     customerName: withCustomer.customerName,
@@ -82,9 +100,11 @@ export function billRowLabel(row) {
   if (String(row.orderStatus || row.status || '').toUpperCase() === 'CANCELLED') return null;
   const count = Number(row.billOrderCount || 0);
   return {
-    title: `Merged bill ${row.billNo || ''}`.trim(),
+    title: row.billNo || 'Merged bill',
     total: Number(row.billTotal || 0),
     tables: row.billTableLabel || '',
-    note: `${count} ${count === 1 ? 'order' : 'orders'}${row.billHasCancelled ? ', has cancelled' : ''}`,
+    items: Number(row.billItemCount || 0),
+    warning: row.billHasCancelled ? 'has cancelled' : '',
+    note: `${row.billOrderNos || `${count} ${count === 1 ? 'order' : 'orders'}`}${row.billHasCancelled ? ', has cancelled' : ''}`,
   };
 }

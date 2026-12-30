@@ -45,3 +45,10 @@ describe('buildReceiptText for a merged bill', () => {
     expect(text).not.toContain('Cancelled');
   });
 });
+
+it('heads a merged invoice with the bill number and order numbers, not the joined invoice numbers', () => {
+  const { invoiceNumberFields } = require('../combinedBill');
+  const merged = { billNo: 'MB-1', billSections: [{ orderNo: 'SO-1' }, { orderNo: 'SO-2' }] };
+  expect(invoiceNumberFields(merged, 'INV-1, INV-2', 'MB-1')).toEqual([['BILL NO', 'MB-1'], ['ORDER NOS', 'SO-1, SO-2']]);
+  expect(invoiceNumberFields({}, 'INV-1', 'SO-1')).toEqual([['INVOICE NO', 'INV-1'], ['ORDER NO', 'SO-1']]);
+});

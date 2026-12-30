@@ -4,6 +4,7 @@
  * for a given order using jsPDF + jspdf-autotable.
  */
 
+import { billSectionHeading, invoiceNumberFields } from './combinedBill';
 import Cookies from 'js-cookie';
 import { Capacitor } from '@capacitor/core';
 import api from './api';
@@ -480,7 +481,12 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
 
   // ── Meta band card ────────────────────────────────────────────────────────────
   const hasCustDetails = !customerData.isGuest && (customerData.name || customerData.phone || customerData.email || customerData.address);
-  const metaCardH = 28;
+  const [numberField, ordersField] = invoiceNumberFields(order, invoiceNo, orderNo);
+  // Several order numbers wrap inside their column; the card grows to hold the extra lines.
+  doc.setFont('Roboto', 'bold'); doc.setFontSize(8.5);
+  const orderNoLines = doc.splitTextToSize(String(ordersField[1] || ''), 37);
+  const wrapH = Math.max(0, orderNoLines.length - 1) * 3.5;
+  const metaCardH = 28 + wrapH;
 
   doc.setFillColor(248, 250, 252);
   doc.roundedRect(margin, y, W - (margin * 2), metaCardH, 2, 2, 'F');
@@ -513,7 +519,7 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
     doc.setFont('Roboto', 'bold'); doc.setFontSize(6.8); doc.setTextColor(...TEXT_MUTED);
     doc.text(label, x, baseY);
     doc.setFont('Roboto', 'bold'); doc.setFontSize(8.5); doc.setTextColor(...DARK);
-    doc.text(String(value), x, baseY + 4);
+    doc.text(Array.isArray(value) ? value : String(value), x, baseY + 4);
   };
   const metaFieldLight = (label, value, x, baseY) => {
     if (!value) return;
@@ -524,10 +530,10 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
   };
 
   // Left Section: Invoice / Order Meta (Balanced 2-row layout)
-  metaField('INVOICE NO', invoiceNo || '—', col1x, metaY);
-  metaField('ORDER NO', orderNo, col2x, metaY);
+  metaField(numberField[0], numberField[1], col1x, metaY);
+  metaField(ordersField[0], ordersField[1] ? orderNoLines : '', col2x, metaY);
 
-  const metaY2 = metaY + 11;
+  const metaY2 = metaY + 11 + wrapH;
   metaFieldLight('DATE', formatDate(orderDate, effectiveTz), col1x, metaY2);
   
   const shouldShowType = !clientData?.posType || String(clientData.posType).trim().toUpperCase() !== 'OTHERS';
@@ -626,7 +632,7 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
     ? order.billSections.flatMap((section) => [
         {
           idx: '', qty: '', unitPrice: '', gst: '', discount: '',
-          name: [section.tableLabel && `Table ${section.tableLabel}`, section.invoiceNo || section.orderNo].filter(Boolean).join(' - '),
+          name: billSectionHeading(section),
           total: money(section.total, sym, dp),
         },
         ...applyLineCustomNames(section, 'RECEIPT').lines.map((line) => toRow(line, itemNo++)),
