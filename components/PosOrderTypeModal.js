@@ -53,6 +53,7 @@ import { buildCombinedBillOrder } from '../utils/combinedBill';
 import { previewBill, settleBill, printBill } from '../utils/billApi';
 import { useAuth } from '../context/AuthContext';
 import { getTakeawayLabel } from '../utils/businessTerms';
+import { getOrderTypeOptions, canSwitchOrderType } from '../utils/orderTypeOptions';
 import { useNotification } from '../context/NotificationContext';
 import { formatTzDate } from '../utils/timezoneUtils';
 import { subscribeLiveOrderChanges } from '../utils/liveOrderStream';
@@ -344,6 +345,7 @@ function LiveOrderBoardView({
   onCancelOrder,
   onChangeTable,
   onChangeOrderType,
+  hasOtherOrderType,
   onNewOrder,
   newOrderLabel = '+ New Order',
 }) {
@@ -430,7 +432,8 @@ function LiveOrderBoardView({
               .filter(Boolean);
             const canChangeTable = Boolean(onChangeTable) && !['COMPLETED', 'CANCELLED', 'VOID'].includes(s);
             const showPrint = canPrintOrder !== false;
-            const canChangeType = Boolean(onChangeOrderType) && !['COMPLETED', 'CANCELLED', 'VOID', 'MERGED'].includes(s);
+            const canChangeType = Boolean(onChangeOrderType) && !['COMPLETED', 'CANCELLED', 'VOID', 'MERGED'].includes(s)
+              && (!hasOtherOrderType || hasOtherOrderType(order));
             const toolCount = (showPrint ? 2 : 0) + 1 + (canCancelOrder ? 1 : 0);
             const hasMeta = Boolean(order.customerPhone || order.customerName || order.deliveryAddress);
             const note = order.notes || order.remarks || order.specialInstructions;
@@ -2107,6 +2110,7 @@ export default function PosOrderTypeModal({
         }}
         onChangeTable={setChangeTableOrder}
         onChangeOrderType={openChangeType}
+        hasOtherOrderType={(order) => canSwitchOrderType(currentTypeOf(order), { tablesOn: isTableConfigOn, deliveryOn: isDeliveryConfigOn })}
       />
     );
   };
@@ -3211,11 +3215,7 @@ export default function PosOrderTypeModal({
       {/* ── Change Order Type Modal (Dine-in / Takeaway / Delivery) ── */}
       {changeTypeOrder && (() => {
         const cur = currentTypeOf(changeTypeOrder);
-        const options = [
-          { key: 'DINE_IN', label: 'Dine-in', show: activeTables.length > 0 || cur === 'DINE_IN' },
-          { key: 'TAKEAWAY', label: 'Takeaway', show: true },
-          { key: 'DELIVERY', label: 'Delivery', show: isDeliveryConfigOn || cur === 'DELIVERY' },
-        ].filter(o => o.show);
+        const options = getOrderTypeOptions(cur, { tablesOn: isTableConfigOn, deliveryOn: isDeliveryConfigOn });
         const canConfirm = changeTypeTarget && (changeTypeTarget !== 'DINE_IN' || changeTypeTable) && !changeTypeBusy;
         const input = { width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid #e2e8f0', fontSize: 13, fontFamily: 'inherit', boxSizing: 'border-box' };
         return (
