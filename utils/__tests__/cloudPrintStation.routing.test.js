@@ -55,6 +55,7 @@ import {
   hasActiveLocalPrinter,
   localPrintWillHandleKind,
   claimAndPrintCloudJobs,
+  flushPendingPrintAcks,
 } from '../cloudPrintStation';
 
 describe('cloudPrintStation Android transport routing', () => {
@@ -198,5 +199,65 @@ describe('cloudPrintStation Android transport routing', () => {
         transportTargets: [{ connectionType: 'USB_SERIAL', target: expect.objectContaining(profile) }],
       })
     );
+  });
+
+  test('desktop NETWORK profile respects documents array and sends matching kinds query param', async () => {
+    mockIsNative = false;
+    mockPlatform = 'web';
+    localStorage.setItem('PRINT_PROFILES', JSON.stringify([
+      {
+        id: 'lan-kot',
+        connectionType: 'NETWORK',
+        host: '192.168.1.90',
+        port: 9100,
+        documents: ['KOT'],
+        enabled: true,
+      },
+    ]));
+    mockApiPost.mockResolvedValueOnce({ data: { data: [] } });
+
+    expect(hasActiveLocalPrinter('kot')).toBe(true);
+    expect(hasActiveLocalPrinter('bill')).toBe(false);
+    expect(hasActiveLocalPrinter('invoice')).toBe(false);
+
+    await claimAndPrintCloudJobs(3);
+    expect(mockApiPost).toHaveBeenCalledWith(
+      '/api/v1/print-jobs/claim',
+      null,
+      expect.objectContaining({
+        params: { limit: 3, kinds: 'KOT' },
+      })
+    );
+  });
+
+  test('desktop NETWORK profile with empty documents supports all kinds for backward compatibility', async () => {
+    mockIsNative = false;
+    mockPlatform = 'web';
+    localStorage.setItem('PRINT_PROFILES', JSON.stringify([
+      {
+        id: 'lan-all',
+        connectionType: 'NETWORK',
+        host: '192.168.1.91',
+        port: 9100,
+        documents: [],
+        enabled: true,
+      },
+    ]));
+    expect(hasActiveLocalPrinter('kot')).toBe(true);
+    expect(hasActiveLocalPrinter('bill')).toBe(true);
+    expect(hasActiveLocalPrinter('invoice')).toBe(true);
+  });
+
+  test('flushPendingPrintAcks clears acknowledged IDs from localStorage', async () => {
+    localStorage.setItem('CAFEQR_PENDING_PRINT_ACKS', JSON.stringify(['job-1', 'job-2']));
+    mockApiPost
+      .mockResolvedValueOnce({ data: {} })
+      .mockRejectedValueOnce(new Error('network'));
+
+    await flushPendingPrintAcks();
+
+    expect(mockApiPost).toHaveBeenCalledWith('/api/v1/print-jobs/job-1/printed', null, expect.any(Object));
+    expect(mockApiPost).toHaveBeenCalledWith('/api/v1/print-jobs/job-2/printed', null, expect.any(Object));
+    expect(JSON.parse(localStorage.getItem('CAFEQR_PENDING_PRINT_ACKS'))).toEqual(['job-2']);
   });
 });

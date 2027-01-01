@@ -1577,14 +1577,20 @@ export default function PosOrderTypeModal({
     try {
       let activeOrder = order;
       const currentStatus = String(order?.orderStatus || order?.order_status || '').toUpperCase();
+      const willPrintLocally = localPrintWillHandleKind('bill');
+      let billedByCommand = false;
 
       // If order is not yet billed/completed/paid, call backend to mark as BILLED
       if (orderId && !['BILLED', 'COMPLETED', 'PAID', 'CANCELLED', 'VOID'].includes(currentStatus)) {
         try {
-          const res = await api.post(`/api/v1/orders/${orderId}/bill`);
+          const res = await api.post(
+            `/api/v1/orders/${orderId}/bill`,
+            willPrintLocally ? { skipAutoPrintKinds: ['BILL'] } : undefined
+          );
           if (res.data?.data) {
             activeOrder = res.data.data;
           }
+          billedByCommand = true;
           notify('success', 'Order billed successfully');
           fetchLiveOrders();
           onRefreshTables?.();
@@ -1607,18 +1613,26 @@ export default function PosOrderTypeModal({
         }
       }
 
-      if (typeof onPrintOrder === 'function') {
-        await onPrintOrder(activeOrder, 'bill');
-        return;
-      }
-
-      if (!localPrintWillHandleKind('bill')) {
+      if (!willPrintLocally) {
+        if (billedByCommand) {
+          notify('success', 'Bill print job enqueued to print station');
+          return;
+        }
+        if (typeof onPrintOrder === 'function') {
+          await onPrintOrder(activeOrder, 'bill');
+          return;
+        }
         try {
           await enqueueCloudPrintJob(activeOrder, 'bill');
           notify('success', 'Bill print job enqueued to print station');
         } catch (e) {
           notify('error', 'Failed to queue print job: ' + (e.response?.data?.message || e.message));
         }
+        return;
+      }
+
+      if (typeof onPrintOrder === 'function') {
+        await onPrintOrder(activeOrder, 'bill');
         return;
       }
       setPrintKind('bill');

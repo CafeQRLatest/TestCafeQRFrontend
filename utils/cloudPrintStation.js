@@ -61,6 +61,99 @@ export function isAndroidPrintStationEnabled() {
   return isNativeAndroid() && (hasExplicitPrintStationFlag() || hasAndroidPrinterConfig());
 }
 
+function matchesProfileDocumentKind(profile, kind) {
+  if (!profile || profile.enabled === false) return false;
+  const docs = Array.isArray(profile.documents)
+    ? profile.documents.map((d) => String(d || '').toUpperCase()).filter(Boolean)
+    : [];
+  if (docs.length === 0) return true;
+  const k = String(kind || '').toLowerCase();
+  if (k === 'kot') return docs.includes('KOT');
+  if (k === 'invoice') return docs.includes('INVOICE') || docs.includes('BILL');
+  if (k === 'bill') return docs.includes('BILL');
+  return true;
+}
+
+const PENDING_PRINT_ACKS_KEY = 'CAFEQR_PENDING_PRINT_ACKS';
+
+function readPendingPrintAcks() {
+  if (!isBrowser()) return [];
+  try {
+    const raw = window.localStorage.getItem(PENDING_PRINT_ACKS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePendingPrintAcks(ids) {
+  if (!isBrowser()) return;
+  try {
+    const unique = Array.from(new Set((ids || []).filter(Boolean))).slice(-50);
+    if (unique.length) {
+      window.localStorage.setItem(PENDING_PRINT_ACKS_KEY, JSON.stringify(unique));
+    } else {
+      window.localStorage.removeItem(PENDING_PRINT_ACKS_KEY);
+    }
+  } catch { }
+}
+
+async function ackPrintJobPrinted(jobId) {
+  if (!jobId) return;
+  const delays = [0, 1500, 4000];
+  for (let i = 0; i < delays.length; i += 1) {
+    if (delays[i] > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delays[i]));
+    }
+    try {
+      await api.post(`/api/v1/print-jobs/${jobId}/printed`, null, {
+        backgroundSync: true,
+        skipAuthRedirect: true,
+        skipOfflineQueue: true,
+      });
+      const remaining = readPendingPrintAcks().filter((id) => id !== jobId);
+      writePendingPrintAcks(remaining);
+      return true;
+    } catch {
+      // Retry on transient failures
+    }
+  }
+  const pending = readPendingPrintAcks();
+  if (!pending.includes(jobId)) {
+    writePendingPrintAcks([...pending, jobId]);
+  }
+  return false;
+}
+
+export async function flushPendingPrintAcks() {
+  if (!isBrowser() || isKnownOffline()) return;
+  const pending = readPendingPrintAcks();
+  if (!pending.length) return;
+  const stillPending = [];
+  for (const jobId of pending) {
+    try {
+      await api.post(`/api/v1/print-jobs/${jobId}/printed`, null, {
+        backgroundSync: true,
+        skipAuthRedirect: true,
+        skipOfflineQueue: true,
+      });
+    } catch {
+      stillPending.push(jobId);
+    }
+  }
+  writePendingPrintAcks(stillPending);
+}
+
+export function getSupportedClaimKinds() {
+  if (!isBrowser()) return [];
+  const kinds = [];
+  if (hasActiveLocalPrinter('kot')) kinds.push('KOT');
+  if (hasActiveLocalPrinter('bill')) kinds.push('BILL');
+  if (hasActiveLocalPrinter('invoice')) kinds.push('INVOICE');
+  return kinds;
+}
+
 export function hasActiveLocalPrinter(kind = 'kot') {
   if (!isBrowser()) return false;
   if (window.localStorage.getItem('CAFEQR_PREFER_CLOUD_PRINT') === '1') return false;
@@ -95,7 +188,7 @@ export function hasActiveLocalPrinter(kind = 'kot') {
       (k === 'kot' ? (window.localStorage.getItem('WIN_PRINTER_KOT') || window.localStorage.getItem('PRINT_WIN_PRINTER_NAME_KOT') || readJsonArray('PRINT_WIN_PRINTER_NAMES_KOT').length > 0)
                    : (window.localStorage.getItem('WIN_PRINTER_BILL') || window.localStorage.getItem('PRINT_WIN_PRINTER_NAME') || readJsonArray('PRINT_WIN_PRINTER_NAMES_BILL').length > 0)) ||
       window.localStorage.getItem('WIN_PRINTER_NAME') ||
-      readJsonArray('PRINT_PROFILES').some(p => p && p.enabled !== false && p.connectionType === 'WINDOWS_QUEUE' && p.windowsPrinterName)
+      readJsonArray('PRINT_PROFILES').some(p => p && p.enabled !== false && p.connectionType === 'WINDOWS_QUEUE' && p.windowsPrinterName && matchesProfileDocumentKind(p, k))
     );
     if (hasWinPrinter) return true;
   }
@@ -143,7 +236,7 @@ export function hasActiveLocalPrinter(kind = 'kot') {
 
   // Check general active profiles (e.g. NETWORK / LAN printers across desktop/web)
   const profiles = readJsonArray('PRINT_PROFILES');
-  if (profiles.some(p => p && p.enabled !== false && p.connectionType === 'NETWORK' && p.host)) {
+  if (profiles.some(p => p && p.enabled !== false && p.connectionType === 'NETWORK' && p.host && matchesProfileDocumentKind(p, k))) {
     return true;
   }
 
@@ -209,7 +302,7 @@ function noteCloudPrintFailure(error) {
   const status = error?.response?.status;
   if (!status || status >= 500) {
     cloudPrintFailureCount += 1;
-    const delay = Math.min(60000, 5000 * (2 ** Math.min(cloudPrintFailureCount - 1, 4)));
+    const delay = Math.min(30000, 5000 * (2 ** Math.min(cloudPrintFailureCount - 1, 4)));
     cloudPrintPausedUntil = Date.now() + delay;
   }
 }
@@ -533,12 +626,8 @@ async function printClaimedJob(job) {
     });
   }
 
-  // Acknowledge printed status to backend asynchronously so next job prints immediately
-  api.post(`/api/v1/print-jobs/${normalized.id}/printed`, null, {
-    backgroundSync: true,
-    skipAuthRedirect: true,
-    skipOfflineQueue: true,
-  }).catch(() => null);
+  // Acknowledge printed status asynchronously with retries so jobs do not stay stuck CLAIMED
+  ackPrintJobPrinted(normalized.id).catch(() => null);
   return normalized;
 }
 
@@ -547,12 +636,20 @@ export async function claimAndPrintCloudJobs(limit = 3) {
     return [];
   }
 
+  const supportedKinds = getSupportedClaimKinds();
+  if (!supportedKinds.length && !hasExplicitPrintStationFlag()) {
+    return [];
+  }
+
   let data;
   try {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timeoutId = controller ? setTimeout(() => controller.abort(), 5000) : null;
+    const params = supportedKinds.length
+      ? { limit, kinds: supportedKinds.join(',') }
+      : { limit };
     const response = await api.post('/api/v1/print-jobs/claim', null, {
-      params: { limit },
+      params,
       timeout: 5000,
       signal: controller?.signal,
       backgroundSync: true,
@@ -577,6 +674,7 @@ export async function claimAndPrintCloudJobs(limit = 3) {
     } catch (error) {
       await api.post(`/api/v1/print-jobs/${job.id}/failed`, {
         message: error?.message || 'Print station failed to print this job',
+        failureCode: error?.message === 'NO_PRINTER_CONFIGURED' ? 'NO_PRINTER_CONFIGURED' : undefined,
       }, {
         backgroundSync: true,
         skipAuthRedirect: true,
