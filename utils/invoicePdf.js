@@ -215,11 +215,10 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
         ? Promise.resolve({ data: { data: cfg } })
         : api.get(branchId ? `/api/v1/configurations/branch/${branchId}/effective` : '/api/v1/configurations').catch(() => null);
 
-      const [configRes, branchRes, clientRes, custRes, loyRes] = await Promise.allSettled([
+      const [configRes, branchRes, clientRes, loyRes] = await Promise.allSettled([
         configPromise,
         branchId ? api.get(`/api/v1/organizations/${branchId}`).catch(() => null) : Promise.resolve(null),
         api.get('/api/v1/clients/me').catch(() => null),
-        custId ? api.get(`/api/v1/customers/${custId}`).catch(() => null) : Promise.resolve(null),
         loyaltyCustId ? api.get(`/api/v1/loyalty/customers/${loyaltyCustId}`).catch(() => null) : Promise.resolve(null)
       ]);
 
@@ -228,7 +227,6 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
       }
       if (branchRes.status === 'fulfilled') branchData = branchRes.value?.data?.data || null;
       if (clientRes.status === 'fulfilled') clientData = clientRes.value?.data?.data || null;
-      if (custRes.status === 'fulfilled') fetchedCustomer = custRes.value?.data?.data || null;
       if (loyRes.status === 'fulfilled') fetchedLoyalty = loyRes.value?.data?.data || null;
     } catch (err) {
       console.warn('Failed to load configuration/org/client/loyalty details:', err);

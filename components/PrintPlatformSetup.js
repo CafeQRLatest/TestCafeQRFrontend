@@ -2795,12 +2795,12 @@ export default function PrintPlatformSetup({ restaurantId, config: legacyConfig,
         .print-platform .profile-list, .print-platform .route-list { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
         .print-platform .profile, .print-platform .route { border-top: 1px solid #e1e7ef; padding: 16px 0 4px; min-width: 0; }
         .print-platform .profile:first-child, .print-platform .route:first-child { border-top: 0; padding-top: 0; }
-        .print-platform .profile-head, .print-platform .route-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
-        .print-platform .profile-head > input, .print-platform .route-head > input { border: 0; border-bottom: 1px solid transparent; border-radius: 0; min-height: 44px; padding: 3px; font-size: 15px; font-weight: 800; }
+        .print-platform .profile-head, .print-platform .route-head { display: flex; align-items: center; flex-wrap: nowrap; gap: 10px; margin-bottom: 14px; min-width: 0; }
+        .print-platform .profile-head > input, .print-platform .route-head > input { flex: 1 1 auto; width: 100%; min-width: 0; border: 0; border-bottom: 1px solid transparent; border-radius: 0; min-height: 44px; padding: 3px; font-size: 15px; font-weight: 800; }
         .print-platform .profile-head > input:focus, .print-platform .route-head > input:focus { outline: 0; border-bottom-color: #f97316; }
         .print-platform .format-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 6px; background: #eaf8f1; color: #059669; flex: 0 0 auto; }
         .print-platform .format-icon.regular { background: #eef4ff; color: #2563eb; }
-        .print-platform .format-label { font-size: 10px; font-weight: 850; color: #65758c; background: #f0f3f7; padding: 5px 7px; border-radius: 5px; }
+        .print-platform .format-label { font-size: 10px; font-weight: 850; color: #65758c; background: #f0f3f7; padding: 5px 7px; border-radius: 5px; flex: 0 0 auto; white-space: nowrap; }
         .print-platform .icon { width: 44px; height: 44px; border: 0; background: transparent; color: #dc2626; cursor: pointer; display: grid; place-items: center; flex: 0 0 auto; }
         .print-platform .document-toggles { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; min-width: 0; }
         .print-platform .test-buttons-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; max-width: 100%; }

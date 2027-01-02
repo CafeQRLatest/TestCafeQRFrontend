@@ -132,9 +132,24 @@ export default function WhatsAppGatewayCard({
         setGatewayStatus('CONNECTED');
         setConnectedUser(data.user || null);
         setQrCodeUrl(null);
+      } else if (data.status === 'DISCONNECTED') {
+        setGatewayStatus('DISCONNECTED');
+        setQrCodeUrl(null);
       }
     } catch (err) {
       console.warn('Failed to fetch WhatsApp QR', err);
+      setGatewayStatus('DISCONNECTED');
+    }
+  };
+
+  const handleConnectWhatsApp = async () => {
+    setLoading(true);
+    setFeedbackMsg({ text: '', type: '' });
+    setGatewayStatus('CONNECTING');
+    try {
+      await fetchQr();
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -477,7 +492,7 @@ export default function WhatsAppGatewayCard({
                       <span>Scan to Connect</span>
                     </div>
                   </div>
-                ) : (
+                ) : gatewayStatus === 'CONNECTING' || gatewayStatus === 'SCAN_QR' ? (
                   <div className="wa-qr-placeholder">
                     <FaSpinner size={22} className="spinning" color="#25D366" />
                     <p className="wa-qr-loading-text">
@@ -485,32 +500,54 @@ export default function WhatsAppGatewayCard({
                     </p>
                     <small>Point your WhatsApp camera at the code once generated</small>
                   </div>
+                ) : gatewayStatus === 'CHECKING' ? (
+                  <div className="wa-qr-placeholder">
+                    <FaSpinner size={22} className="spinning" color="#64748b" />
+                    <p className="wa-qr-loading-text">Checking WhatsApp status...</p>
+                  </div>
+                ) : (
+                  <div className="wa-qr-placeholder">
+                    <FaQrcode size={28} color="#64748b" />
+                    <p className="wa-qr-loading-text">Not Connected</p>
+                    <button
+                      type="button"
+                      onClick={handleConnectWhatsApp}
+                      className="wa-btn-test"
+                      disabled={loading}
+                    >
+                      <FaWhatsapp size={14} />
+                      <span>Connect WhatsApp</span>
+                    </button>
+                    <small>Generate a QR code only when you are ready to scan</small>
+                  </div>
                 )}
               </div>
 
               {/* Controls directly under QR code */}
-              <div className="wa-qr-controls">
-                <button 
-                  type="button" 
-                  onClick={handleManualRefreshQr}
-                  className="wa-btn-qr-action refresh"
-                  disabled={loading}
-                  title="Refresh QR code if expired"
-                >
-                  <FaSyncAlt size={11} className={loading ? 'spinning' : ''} />
-                  <span>Refresh QR</span>
-                </button>
-                <button 
-                  type="button" 
-                  onClick={handleResetSession}
-                  className="wa-btn-qr-action reset"
-                  disabled={loading}
-                  title="Purge session files and start a brand-new pairing attempt"
-                >
-                  <FaRedo size={11} className={loading ? 'spinning' : ''} />
-                  <span>Reset Session &amp; New QR</span>
-                </button>
-              </div>
+              {(isScanQr || gatewayStatus === 'CONNECTING') && (
+                <div className="wa-qr-controls">
+                  <button 
+                    type="button" 
+                    onClick={handleManualRefreshQr}
+                    className="wa-btn-qr-action refresh"
+                    disabled={loading}
+                    title="Refresh QR code if expired"
+                  >
+                    <FaSyncAlt size={11} className={loading ? 'spinning' : ''} />
+                    <span>Refresh QR</span>
+                  </button>
+                  <button 
+                    type="button" 
+                    onClick={handleResetSession}
+                    className="wa-btn-qr-action reset"
+                    disabled={loading}
+                    title="Purge session files and start a brand-new pairing attempt"
+                  >
+                    <FaRedo size={11} className={loading ? 'spinning' : ''} />
+                    <span>Reset Session &amp; New QR</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}

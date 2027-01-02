@@ -231,14 +231,18 @@ function isNativeAndroid(): boolean {
       const winPrinterNames: string[] = [];
       const btAddresses: string[] = [];
       const netPrinters: Array<{ host: string; port: number }> = [];
+      const usbTargets: Array<{ vendorId: number; productId: number; serialNumber?: string }> = [];
+      const transportTargets: Array<{ connectionType: string; target: Record<string, any> }> = [];
       for (const p of masterPrinters) {
         if (p.type === 'winspool') winPrinterNames.push(p.printerName);
         if (p.type === 'android-bt') btAddresses.push(p.address);
         if (p.type === 'network') netPrinters.push({ host: p.host, port: p.port });
+        if (p.type === 'android-usb') usbTargets.push({ vendorId: p.vendorId, productId: p.productId, serialNumber: p.serialNumber || undefined });
+        if (p.type === 'android-transport') transportTargets.push({ connectionType: p.connectionType, target: p.target });
       }
 
       if (isNativeAndroid()) {
-        if (!btAddresses.length && !netPrinters.length) {
+        if (!btAddresses.length && !netPrinters.length && !usbTargets.length && !transportTargets.length) {
           const singleBt = typeof window !== 'undefined' ? (localStorage.getItem('BT_PRINTER_ADDR_KOT') || localStorage.getItem('BT_PRINTER_ADDR')) : null;
           if (singleBt) btAddresses.push(singleBt);
         }
@@ -259,7 +263,7 @@ function isNativeAndroid(): boolean {
             printTarget: 'master-kot',
           });
         }
-        if (winPrinterNames.length || btAddresses.length || !netPrinters.length) {
+        if (winPrinterNames.length || btAddresses.length || usbTargets.length || transportTargets.length || !netPrinters.length) {
           await printUniversal({
             text,
             jobKind: 'kot',
@@ -269,6 +273,8 @@ function isNativeAndroid(): boolean {
             jobId: opts?.jobId ? `${opts.jobId}-master` : undefined,
             winPrinterNames: winPrinterNames.length ? winPrinterNames : undefined,
             btAddresses: btAddresses.length ? btAddresses : undefined,
+            usbTargets: usbTargets.length ? usbTargets : undefined,
+            transportTargets: transportTargets.length ? transportTargets : undefined,
             printTarget: 'master-kot',
           });
         }
@@ -310,14 +316,18 @@ function isNativeAndroid(): boolean {
     const winPrinterNames: string[] = [];
     const btAddresses: string[] = [];
     const netPrinters: Array<{ host: string; port: number }> = [];
+    const usbTargets: Array<{ vendorId: number; productId: number; serialNumber?: string }> = [];
+    const transportTargets: Array<{ connectionType: string; target: Record<string, any> }> = [];
     for (const p of bucket.printers) {
       if (p.type === 'winspool') winPrinterNames.push(p.printerName);
       if (p.type === 'android-bt') btAddresses.push(p.address);
       if (p.type === 'network') netPrinters.push({ host: p.host, port: p.port });
+      if (p.type === 'android-usb') usbTargets.push({ vendorId: p.vendorId, productId: p.productId, serialNumber: p.serialNumber || undefined });
+      if (p.type === 'android-transport') transportTargets.push({ connectionType: p.connectionType, target: p.target });
     }
 
     if (isNativeAndroid()) {
-      if (!btAddresses.length && !netPrinters.length) {
+      if (!btAddresses.length && !netPrinters.length && !usbTargets.length && !transportTargets.length) {
         const singleBt = typeof window !== 'undefined' ? (localStorage.getItem('BT_PRINTER_ADDR_KOT') || localStorage.getItem('BT_PRINTER_ADDR')) : null;
         if (singleBt) btAddresses.push(singleBt);
       }
@@ -338,7 +348,7 @@ function isNativeAndroid(): boolean {
           printTarget: stationId ?? 'default',
         });
       }
-      if (winPrinterNames.length || btAddresses.length || !netPrinters.length) {
+      if (winPrinterNames.length || btAddresses.length || usbTargets.length || transportTargets.length || !netPrinters.length) {
         await printUniversal({
           text,
           jobKind: 'kot',
@@ -348,6 +358,8 @@ function isNativeAndroid(): boolean {
           jobId: opts?.jobId ? `${opts.jobId}-${stationId ?? 'default'}` : undefined,
           winPrinterNames: winPrinterNames.length ? winPrinterNames : undefined,
           btAddresses: btAddresses.length ? btAddresses : undefined,
+          usbTargets: usbTargets.length ? usbTargets : undefined,
+          transportTargets: transportTargets.length ? transportTargets : undefined,
           printTarget: stationId ?? 'default',
         });
       }

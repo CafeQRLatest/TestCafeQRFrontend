@@ -1753,13 +1753,19 @@ export default function OrdersPage() {
   const handlePrintBill = async (order) => {
     let activeOrder = order;
     const currentStatus = String(order?.orderStatus || order?.order_status || '').toUpperCase();
+    const willPrintLocally = localPrintWillHandleKind('bill');
+    let billedByCommand = false;
     if (order?.id && currentStatus !== 'BILLED' && currentStatus !== 'COMPLETED' && currentStatus !== 'PAID' && currentStatus !== 'CANCELLED' && currentStatus !== 'VOID') {
       try {
         notify('info', 'Generating bill invoice...');
-        const response = await api.post(`/api/v1/orders/${order.id}/bill`);
+        const response = await api.post(
+          `/api/v1/orders/${order.id}/bill`,
+          willPrintLocally ? { skipAutoPrintKinds: ['BILL'] } : undefined
+        );
         if (response.data?.data) {
           activeOrder = response.data.data;
         }
+        billedByCommand = true;
         notify('success', 'Order billed successfully');
         await requestLiveRefresh({ background: true, forceTableFetch: true });
         if (activeSegment === 'completed') {
@@ -1771,7 +1777,11 @@ export default function OrdersPage() {
       }
     }
 
-    if (!localPrintWillHandleKind('bill')) {
+    if (!willPrintLocally) {
+      if (billedByCommand) {
+        notify('success', 'Bill print job enqueued to print station');
+        return;
+      }
       try {
         await enqueueCloudPrintJob(activeOrder, 'bill');
         notify('success', 'Bill print job enqueued to print station');

@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/router';
 import { FaPrint } from 'react-icons/fa';
 import Cookies from 'js-cookie';
-import { claimAndPrintCloudJobs, isPrintStationEnabled, checkPrintPulse } from '../utils/cloudPrintStation';
+import { claimAndPrintCloudJobs, isPrintStationEnabled, checkPrintPulse, flushPendingPrintAcks } from '../utils/cloudPrintStation';
 import { isNativePrintServicePaired } from '../utils/printServiceClient';
 import { getApiUrl } from '../utils/api';
 
@@ -100,6 +100,7 @@ export default function CloudPrintStation({ onJobsChanged }) {
       if (!alive || !isLeader || isPulseInFlight) return;
       isPulseInFlight = true;
       try {
+        flushPendingPrintAcks().catch(() => null);
         const res = await checkPrintPulse(lastVersionRef.current);
         if (!alive) return;
         if (res && typeof res.version === 'number') {
@@ -115,7 +116,7 @@ export default function CloudPrintStation({ onJobsChanged }) {
         isPulseInFlight = false;
         if (alive && isLeader) {
           const isTabHidden = typeof document !== 'undefined' && document.visibilityState !== 'visible';
-          const delay = isTabHidden ? 30000 : (sseConnectedRef.current ? 25000 : 3000);
+          const delay = isTabHidden ? 30000 : (sseConnectedRef.current ? 10000 : 3000);
           pulseTimerId = window.setTimeout(pulseCheck, delay);
         }
       }
@@ -137,6 +138,7 @@ export default function CloudPrintStation({ onJobsChanged }) {
           if (!alive) return;
           sseConnectedRef.current = true;
           setStatus('Live');
+          triggerClaim();
         });
 
         eventSource.addEventListener('NEW_JOB', () => {
@@ -165,7 +167,7 @@ export default function CloudPrintStation({ onJobsChanged }) {
         if (alive) {
           startWorker();
         }
-      }, 1500);
+      }, 300);
     };
 
     // Tab Leader Election using Web Locks API
