@@ -946,19 +946,23 @@ export function buildReceiptText(order, bill, restaurantProfile) {
     lines.push(withMargins(dashes(), layout));
 
     lines.push(B(bold.boldItems) + getFontSizeCmd(bFontSize));
+    // Receipt setting: the name gets the full width and the amounts go on the line below it.
+    const nameOnOwnLine = getDocumentBool("RECEIPT", "ITEM_NAME_OWN_LINE", "PRINT_ITEM_NAME_OWN_LINE", false);
     const pushItem = (it) => {
       const qtyNum = Number(it.quantity || 1);
       const rateNum = Number(it.price || 0);
       const lineTotalNum = rateNum * qtyNum;
-      const nameLines = wrapText(it.variant_name ? `${it.name} (${it.variant_name})` : it.name, name);
+      const label = it.variant_name ? `${it.name} (${it.variant_name})` : it.name;
+      const nameLines = wrapText(label, nameOnOwnLine ? Math.max(8, Math.floor(W / itemScale)) : name);
       const qtyP = Number.isInteger(it?.uom_precision) ? it.uom_precision : Number.isInteger(qtyNum) ? 0 : 2;
       const qtyStr = formatQty(qtyNum, qtyP);
       const totalStr = lineTotalNum.toFixed(restaurantProfile?.currency_decimals ?? 2);
-      let row = leftAlign(nameLines[0], name) + " " + rightAlignEnd(qtyStr, qty) + " " + rightAlignEnd(fmtRate(rateNum), rate);
+      if (nameOnOwnLine) nameLines.forEach((l) => lines.push(withMargins(l, layout)));
+      let row = leftAlign(nameOnOwnLine ? "" : nameLines[0], name) + " " + rightAlignEnd(qtyStr, qty) + " " + rightAlignEnd(fmtRate(rateNum), rate);
       if (showDiscCol) row += " " + rightAlignEnd("", disc);
       row += " " + rightAlignEnd(totalStr, total);
       lines.push(withMargins(row, layout));
-      for (let i = 1; i < nameLines.length; i++) lines.push(withMargins(nameLines[i], layout));
+      for (let i = 1; !nameOnOwnLine && i < nameLines.length; i++) lines.push(withMargins(nameLines[i], layout));
     };
     if (sections) {
       sections.forEach((section) => {

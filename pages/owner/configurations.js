@@ -329,6 +329,7 @@ const syncThermalTemplateToLocalStorage = (documentKey, template) => {
   localStorage.setItem(`${prefix}SHOW_CUSTOMER_DETAILS`, template.showCustomerDetails !== false ? '1' : '0');
   localStorage.setItem(`${prefix}SHOW_TABLE_LABEL`, template.showTableLabel !== false ? '1' : '0');
   localStorage.setItem(`${prefix}SHOW_FSSAI`, template.showFssai !== false ? '1' : '0');
+  localStorage.setItem(`${prefix}ITEM_NAME_OWN_LINE`, template.itemNameOwnLine === true ? '1' : '0');
   localStorage.setItem(`${prefix}SHOW_GST_BREAKDOWN`, template.showGstBreakdown !== false ? '1' : '0');
   if (documentKey === 'KOT') {
     localStorage.setItem(`${prefix}SHOW_INSTRUCTIONS`, template.showInstructions !== false ? '1' : '0');
@@ -1055,6 +1056,23 @@ function ConfigurationsContent() {
           <span>Auto-cut after print</span>
           <div className={`toggle-switch ${template.autoCut ? 'on' : ''}`}><div className="toggle-thumb" /></div>
         </button>
+
+        {kind === 'receiptTemplate' && (
+          <button
+            type="button"
+            className={`template-toggle-row ${template.itemNameOwnLine ? 'checked' : ''}`}
+            aria-pressed={Boolean(template.itemNameOwnLine)}
+            onClick={() => setTemplate(kind, 'itemNameOwnLine', !template.itemNameOwnLine)}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', gap: '2px' }}>
+              <span style={{ fontWeight: '600' }}>Item name on its own line</span>
+              <span style={{ fontSize: '12px', color: '#64748b', fontWeight: '400' }}>
+                Prints the item name first, with quantity, rate and total on the line below it.
+              </span>
+            </div>
+            <div className={`toggle-switch ${template.itemNameOwnLine ? 'on' : ''}`}><div className="toggle-thumb" /></div>
+          </button>
+        )}
 
         <button type="button" className={`template-toggle-row ${template.soundAlert ? 'checked' : ''}`} onClick={() => setTemplate(kind, 'soundAlert', !template.soundAlert)}>
           <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', gap: '2px' }}>

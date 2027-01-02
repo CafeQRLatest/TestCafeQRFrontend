@@ -31,6 +31,7 @@ const DEFAULT_RECEIPT_TEMPLATE = {
   showTableLabel: true, showFssai: true, showGstBreakdown: true,
   showRemarks: true,
   showUpiQr: true,
+  itemNameOwnLine: false,
   upiId: '',
   upiPayeeName: '',
   titleFontSize: 'DOUBLE', fontSize: 'NORMAL', totalFontSize: 'DOUBLE',
@@ -85,6 +86,7 @@ function syncTemplateToLS(documentKey, template) {
   localStorage.setItem(`${prefix}SHOW_CUSTOMER_DETAILS`, template.showCustomerDetails !== false ? '1' : '0');
   localStorage.setItem(`${prefix}SHOW_TABLE_LABEL`, template.showTableLabel !== false ? '1' : '0');
   localStorage.setItem(`${prefix}SHOW_FSSAI`, template.showFssai !== false ? '1' : '0');
+  localStorage.setItem(`${prefix}ITEM_NAME_OWN_LINE`, template.itemNameOwnLine === true ? '1' : '0');
   localStorage.setItem(`${prefix}SHOW_GST_BREAKDOWN`, template.showGstBreakdown !== false ? '1' : '0');
   if (documentKey === 'KOT') {
     localStorage.setItem(`${prefix}SHOW_INSTRUCTIONS`, template.showInstructions !== false ? '1' : '0');

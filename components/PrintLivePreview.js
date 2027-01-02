@@ -204,7 +204,7 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
 
                 {/* Items Table Body */}
                 <div className={`items-list ${getFontClass(receiptBodyFont)}`} style={rb('boldItems')}>
-                  <div className="items-row">
+                  <div className={`items-row ${receiptTemplate.itemNameOwnLine ? 'name-own-line' : ''}`}>
                     <div className="col-item text-left">
                       Chicken Biryani
                       <span className="item-variant">Double Masala</span>
@@ -214,7 +214,7 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
                     <span className="col-total text-right">250.00</span>
                   </div>
 
-                  <div className="items-row">
+                  <div className={`items-row ${receiptTemplate.itemNameOwnLine ? 'name-own-line' : ''}`}>
                     <div className="col-item text-left">
                       Paneer Butter Masala
                     </div>
@@ -223,7 +223,7 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
                     <span className="col-total text-right">360.00</span>
                   </div>
 
-                  <div className="items-row">
+                  <div className={`items-row ${receiptTemplate.itemNameOwnLine ? 'name-own-line' : ''}`}>
                     <div className="col-item text-left">
                       Garlic Naan
                       <span className="item-variant">Butter</span>
@@ -867,6 +867,14 @@ export default function PrintLivePreview({ config, activeDoc, onDocChange }) {
           grid-template-columns: 2fr 30px 55px 60px;
           gap: 4px;
         }
+        .items-list .items-row.name-own-line > .col-item {
+          grid-column: 1 / -1;
+        }
+
+        .items-list .items-row.name-own-line > .col-qty {
+          grid-column-start: 2;
+        }
+
         .kot-items-list .items-row {
           grid-template-columns: 1fr 50px;
           gap: 8px;
