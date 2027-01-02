@@ -40,6 +40,11 @@ const SidebarContainer = styled.aside`
     transform: ${props => (props.$isCounterMode || props.$mobileOpen) ? 'translateX(0)' : 'translateX(100%)'};
     transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
     z-index: ${props => props.$isCounterMode ? '20' : '1050'};
+    /* The drawer spans the whole screen, so keep its header (close button) clear of the
+       status bar / notch. The POS overlay is CSS-zoomed, which also scales env(), hence the divide. */
+    padding-top: ${props => props.$isCounterMode ? '0' : 'calc(env(safe-area-inset-top, 0px) / var(--cs-zoom, 1))'};
+    padding-right: ${props => props.$isCounterMode ? '0' : 'calc(env(safe-area-inset-right, 0px) / var(--cs-zoom, 1))'};
+    box-sizing: border-box;
   }
 `;
 
@@ -110,6 +115,15 @@ const CloseMobileBtn = styled.button`
     display: flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
+    /* Never under 48px on screen, even when the POS is zoomed below 1. */
+    width: max(48px, calc(48px / var(--cs-zoom, 1)));
+    height: max(48px, calc(48px / var(--cs-zoom, 1)));
+    /* Large tap target without making the header taller. */
+    margin: -10px -10px -10px 0;
+    border-radius: 10px;
+    background: #f1f5f9;
+    color: #334155;
   }
 `;
 
@@ -551,7 +565,7 @@ export default function PosCartSidebar({
             </ClearCartBtn>
           )}
           <CloseMobileBtn type="button" onClick={() => setMobileCartOpen(false)} aria-label="Close cart">
-            <FaTimes size={14} />
+            <FaTimes size={22} />
           </CloseMobileBtn>
         </div>
       </HeaderBar>
