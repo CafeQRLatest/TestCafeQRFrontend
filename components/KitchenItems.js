@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FaCheckCircle, FaRegCircle } from 'react-icons/fa';
-import { activeLines, minutesTaken, summarizeKitchen } from '../utils/kitchenStatus';
+import { activeLines, summarizeKitchen } from '../utils/kitchenStatus';
 import { formatTzDate } from '../utils/timezoneUtils';
 
 const STATE_COLORS = { PENDING: '#64748b', PARTIALLY_READY: '#b45309', READY: '#15803d' };
@@ -112,7 +112,6 @@ export default function KitchenItems({ order, timezone, readOnly = false, onMark
         {lines.map((line, index) => {
           const isReady = Boolean(line.readyAt);
           const tappable = !readOnly && Boolean(line.kitchenKey);
-          const minutes = minutesTaken(line.kitchenSentAt, line.readyAt);
           const Row = tappable ? 'button' : 'div';
           return (
             <Row
@@ -129,7 +128,7 @@ export default function KitchenItems({ order, timezone, readOnly = false, onMark
               </span>
               {isReady && (
                 <span style={{ fontSize: 11, whiteSpace: 'nowrap', color: '#15803d' }}>
-                  {`${onCard ? '' : 'Ready '}${formatTzDate(line.readyAt, timezone, { format: 'time' })}${minutes === null ? '' : ` · ${minutes} min`}`}
+                  {`${onCard ? '' : 'Ready '}${formatTzDate(line.readyAt, timezone, { format: 'time' })}`}
                 </span>
               )}
               {!onCard && amountOf && <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{amountOf(line)}</span>}

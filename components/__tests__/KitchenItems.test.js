@@ -27,7 +27,8 @@ describe('KitchenItems', () => {
     expect(screen.getByText('Kitchen: Partially Ready')).toBeInTheDocument();
     expect(screen.getByText('1/2')).toBeInTheDocument();
     expect(screen.getByText('no sugar')).toBeInTheDocument();
-    expect(screen.getByText(/Ready .+ · 12 min/)).toBeInTheDocument();
+    expect(screen.getByText(/^Ready \d{1,2}:\d{2}\s?[ap]m$/i)).toBeInTheDocument();
+    expect(screen.queryByText(/ min$/)).not.toBeInTheDocument();
   });
 
   it('marks a pending item ready', () => {
@@ -71,7 +72,8 @@ describe('KitchenItems', () => {
   it('shows the ready time on a card line, without the price', () => {
     setup({ listHeight: 170, amountOf: () => 'Rs10.00' });
     expect(screen.queryByText('Rs10.00')).not.toBeInTheDocument();
-    expect(screen.getByText(/^\d{1,2}:\d{2}\s?[ap]m · 12 min$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^\d{1,2}:\d{2}\s?[ap]m$/i)).toBeInTheDocument();
+    expect(screen.queryByText(/ min$/)).not.toBeInTheDocument();
     expect(screen.getAllByLabelText('Ready')).toHaveLength(1);
     expect(screen.getAllByLabelText('Pending')).toHaveLength(1);
   });
@@ -79,7 +81,7 @@ describe('KitchenItems', () => {
   it('keeps price and ready time outside a card', () => {
     setup({ amountOf: () => 'Rs10.00' });
     expect(screen.getAllByText('Rs10.00')).toHaveLength(2);
-    expect(screen.getByText(/12 min/)).toBeInTheDocument();
+    expect(screen.getByText(/^Ready \d{1,2}:\d{2}\s?[ap]m$/i)).toBeInTheDocument();
   });
 
   it('changes nothing when the confirmation is cancelled', () => {

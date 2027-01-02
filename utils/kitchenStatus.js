@@ -55,13 +55,6 @@ const utcMillis = (value) => {
   return Date.parse(/Z|[+-]\d{2}:?\d{2}$/.test(text) ? text : `${text}Z`);
 };
 
-export function minutesTaken(sentAt, readyAt) {
-  if (!sentAt || !readyAt) return null;
-  const elapsed = utcMillis(readyAt) - utcMillis(sentAt);
-  // Never negative: the ready time comes from the tapping device's clock.
-  return Number.isNaN(elapsed) ? null : Math.max(0, Math.floor(elapsed / 60000));
-}
-
 // One tap applied to one line, by the server's rule: only a newer tap counts.
 function applyTap(line, { ready, tappedAt, deviceId }) {
   if (line.kitchenChangedAt && utcMillis(tappedAt) <= utcMillis(line.kitchenChangedAt)) return line;

@@ -1,5 +1,5 @@
 import api from '../api';
-import { summarizeKitchen, minutesTaken, applyQueuedMarks, sendKitchenMark, isPaidOrder, belongsOnKitchenTab, withoutFinishedPaid } from '../kitchenStatus';
+import { summarizeKitchen, applyQueuedMarks, sendKitchenMark, isPaidOrder, belongsOnKitchenTab, withoutFinishedPaid } from '../kitchenStatus';
 
 jest.mock('../api', () => ({ __esModule: true, default: { post: jest.fn(() => Promise.resolve({})) } }));
 
@@ -32,17 +32,6 @@ describe('summarizeKitchen', () => {
   it('has no status without lines', () => {
     expect(summarizeKitchen({ lines: [] }).state).toBeNull();
     expect(summarizeKitchen({}).state).toBeNull();
-  });
-});
-
-describe('minutesTaken', () => {
-  it('rounds down to whole minutes', () => {
-    expect(minutesTaken('2027-01-01T10:00:00Z', '2027-01-01T10:12:59Z')).toBe(12);
-  });
-
-  it('is unknown without a sent time, and never negative', () => {
-    expect(minutesTaken(null, '2027-01-01T10:12:00Z')).toBeNull();
-    expect(minutesTaken('2027-01-01T10:05:00Z', '2027-01-01T10:04:00Z')).toBe(0);
   });
 });
 

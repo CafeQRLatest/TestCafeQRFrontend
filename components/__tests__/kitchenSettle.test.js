@@ -1,4 +1,4 @@
-import { awaitingKitchen, blocksSettlement, isItemReadyOn, minutesTaken } from '../../utils/kitchenStatus';
+import { awaitingKitchen, blocksSettlement, isItemReadyOn } from '../../utils/kitchenStatus';
 
 describe('awaitingKitchen', () => {
   const line = (extra) => ({ kitchenKey: 'a', ...extra });
@@ -34,13 +34,5 @@ describe('isItemReadyOn', () => {
     expect(isItemReadyOn({ kitchenItemReadyEnabled: true })).toBe(true);
     expect(isItemReadyOn({})).toBe(false);
     expect(isItemReadyOn(null)).toBe(false);
-  });
-});
-
-describe('minutesTaken', () => {
-  // The server sends UTC without a zone; a tap on this device is stamped with one.
-  it('reads a time without a zone as UTC', () => {
-    expect(minutesTaken('2027-01-02T10:00:00', '2027-01-02T10:12:00Z')).toBe(12);
-    expect(minutesTaken('2027-01-02T10:00:00Z', '2027-01-02T10:12:00')).toBe(12);
   });
 });
