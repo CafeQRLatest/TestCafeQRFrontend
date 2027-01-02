@@ -1,3 +1,4 @@
+import { redeemedOn } from '../../utils/carriedLoyalty';
 import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
 import { useCurrencyDecimals } from '../../hooks/useCurrencyConfig';
 import { useRouter } from 'next/router';
@@ -15,6 +16,7 @@ import { PageContainer } from '../../components/PremiumPOSUI';
 import CounterSale from '../../components/CounterSale';
 import OrderTypeSelectorModal from '../../components/OrderTypeSelectorModal';
 import { isKitchenModuleEnabled, isPosV2Enabled } from '../../utils/moduleVisibility';
+import { blocksSettlement } from '../../utils/kitchenStatus';
 import PremiumDateTimePicker from '../../components/PremiumDateTimePicker';
 import NiceSelect from '../../components/NiceSelect';
 import TablePopover from '../../components/TablePopover';
@@ -1585,6 +1587,12 @@ function SalesContent() {
       return;
     }
 
+    // The server refuses this too; checking here saves opening the payment screen first.
+    if (isKitchenModuleEnabled(config) && !isCompletedOrder(order) && blocksSettlement(config, order)) {
+      showToast('Mark all items ready before settling this order.', 'error');
+      return;
+    }
+
     if (isCreditIntendedOrder(order, config?.creditEnabled)) {
       const creditCustomerId = getOrderCreditCustomerId(order);
       setActionBusy('settle');
@@ -2013,6 +2021,7 @@ function SalesContent() {
         return false;
       })();
 
+      const redeemed = redeemedOn(await fetchLiveOrderState(api, editingOrder.id), editingOrder);
       setPaymentOrder({
         ...editingOrder,
         lines: payload.lines,
@@ -2025,6 +2034,7 @@ function SalesContent() {
         orderDiscountType: payload.orderDiscountType,
         orderDiscountValue: payload.orderDiscountValue,
         isCompletedEdit: hasOrderEdits, // Only force PUT if the order details actually changed!
+        ...redeemed,
       });
       return;
     }

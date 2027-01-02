@@ -10,6 +10,8 @@ import { downloadInvoicePdf } from '../../utils/invoicePdf';
 import { useAuth } from '../../context/AuthContext';
 import { formatTzDate as formatTzDateUtil } from '../../utils/timezoneUtils';
 import { formatQty, uomPrecisionOf } from '../CounterSale/domain/quantity';
+import { mergeRemarksAndDescription } from '../../utils/orderComments';
+import { isInvoiceVoid, isPaymentVoid } from '../../utils/documentStatus';
 
 function parseCancelReason(order) {
   if (!order) return '';
@@ -356,6 +358,8 @@ export default function DocumentViewerPopup({
                   id: currentOrder.id,
                   referenceNo: refStr,
                   receiptNo: refStr,
+                  // The server lists only active payments, so on a voided order this one was voided.
+                  docStatus: isInvoiceVoid(currentOrder) ? 'VOIDED' : undefined,
                   amount: currentOrder.amountPaid || currentOrder.totalAmount || currentOrder.grandTotal || 0,
                 }]);
               } else {
@@ -691,11 +695,14 @@ export default function DocumentViewerPopup({
         || fetchedWarehouse
         || ((currentOrder.warehouseName || currentOrder.warehouse_name) ? { name: currentOrder.warehouseName || currentOrder.warehouse_name } : null))
     : null;
+  const voidBadge = { label: 'Void', bg: '#fef2f2', color: '#dc2626' };
   const cfg = (() => {
     if (docType === 'payment') {
+      if (isPaymentVoid(currentOrder)) return voidBadge;
       return { label: 'Paid', bg: '#dcfce7', color: '#15803d' };
     }
     if (docType === 'invoice') {
+      if (isInvoiceVoid(currentOrder, invoiceData)) return voidBadge;
       const isPaidInv = (currentOrder.paymentStatus || currentOrder.payment_status) === 'PAID' || currentOrder.isPaid || currentOrder.is_paid || (currentOrder.status === 'PAID');
       return isPaidInv 
         ? { label: 'Paid', bg: '#dcfce7', color: '#15803d' }
@@ -1084,6 +1091,8 @@ export default function DocumentViewerPopup({
                         );
                       })}
                     </div>
+                  ) : isInvoiceVoid(currentOrder) ? (
+                    <span style={{ color: '#dc2626', fontWeight: '700', fontSize: '12px' }}>Void</span>
                   ) : isPaid ? (
                     <span style={{ color: '#16a34a', fontWeight: '700', fontSize: '12px' }}>Paid</span>
                   ) : (String(currentOrder.paymentStatus || currentOrder.payment_status || '').toUpperCase() === 'PARTIAL' || String(currentOrder.paymentStatus || currentOrder.payment_status || '').toUpperCase() === 'PARTIALLY_PAID') ? (
@@ -1249,6 +1258,8 @@ export default function DocumentViewerPopup({
                     </span>
                   ))}
                 </div>
+              ) : isInvoiceVoid(currentOrder) ? (
+                <span style={{ color: '#dc2626', fontWeight: '700', fontSize: '12px' }}>Void</span>
               ) : isPaid ? (
                 <span style={{ color: '#16a34a', fontWeight: '700', fontSize: '12px' }}>Paid</span>
               ) : (String(currentOrder.paymentStatus || currentOrder.payment_status || '').toUpperCase() === 'PARTIAL' || String(currentOrder.paymentStatus || currentOrder.payment_status || '').toUpperCase() === 'PARTIALLY_PAID') ? (
@@ -1393,11 +1404,7 @@ export default function DocumentViewerPopup({
                 : '');
           
           if (currentOrder.remarks && currentOrder.description && !deliveryDetails) {
-            const desc = currentOrder.description.trim();
-            const rem = currentOrder.remarks.trim();
-            if (desc !== rem && !rem.includes(desc)) {
-              remarksText = `${rem}\n${desc}`;
-            }
+            remarksText = mergeRemarksAndDescription(currentOrder.remarks, currentOrder.description);
           }
 
           if (isOrderCancelled && orderCancelReason && !remarksText.toLowerCase().includes('cancel reason:')) {

@@ -94,6 +94,11 @@ export function autoRoundOff(total, factor, dp = 2) {
   return Number((Math.round(total / step) * step - total).toFixed(dp));
 }
 
+/** Whether a history list asks for one row per merged bill. The cancelled list shows single orders. */
+export function groupsBillRows(status) {
+  return String(status || '').toUpperCase() !== 'CANCELLED';
+}
+
 /** How a history row that stands for a whole merged bill reads; null for an ordinary order. */
 export function billRowLabel(row) {
   if (!row?.billGroupId) return null;

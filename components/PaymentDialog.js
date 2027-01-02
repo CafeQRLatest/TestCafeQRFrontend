@@ -9,6 +9,7 @@ import { isDiscountModuleEnabled, isLoyaltyModuleEnabled, isCustomersModuleEnabl
 import NiceSelect from './NiceSelect';
 import CreditCustomerQuickCreateModal from './CreditCustomerQuickCreateModal';
 import { fetchSalesPaymentTypes } from '../services/paymentApi';
+import { carriedLoyalty } from '../utils/carriedLoyalty';
 import { fetchCustomerLoyalty, fetchLoyaltyPrograms, invalidateCustomerLoyalty } from '../services/loyaltyApi';
 import { cartKeyFor } from './CounterSale/domain/cart';
 import { UpiQrCodeSvg, buildUpiUri } from '../utils/upiQrGenerator';
@@ -829,7 +830,10 @@ export default function PaymentDialog({
         : Number((activeBasePayable + roundOff).toFixed(dp)))
     : Number(activeBasePayable.toFixed(dp));
 
-  const payable = Math.max(0, Number((grossPayable - loyaltyDiscount).toFixed(dp)));
+  const carried = carriedLoyalty(order, { customerId: activeCustomerId, customerRemoved, isCredit: isCreditPayment });
+  const loyaltyShown = carried ? Math.min(carried.amount, grossPayable) : loyaltyDiscount;
+
+  const payable = Math.max(0, Number((grossPayable - loyaltyShown).toFixed(dp)));
 
   // ─── Loyalty redemption validation (mirrors LoyaltyCommandService.redeemPoints) ───
   const pointsValue = (pts) => {
@@ -1062,9 +1066,12 @@ export default function PaymentDialog({
     const finalRoundOff = roundOffEnabled ? roundOff : 0;
     const finalOrder = totals ? {
       ...order,
+      // Tell the server when a sale with redeemed points moves to another customer, so it returns them.
+      ...(order?.redeemPoints > 0 && activeCustomerId ? { customerId: activeCustomerId } : {}),
       lines: totals.processedLines.map(line => ({
         id: line.id,
         clientLineId: line.clientLineId || line.id || null,
+        kitchenKey: line.kitchenKey || null,
         productId: line.productId || line.id,
         variantId: line.variantId || null,
         productName: line.displayName || line.productName || line.name || 'Item',
@@ -1285,11 +1292,11 @@ export default function PaymentDialog({
               </GrandTotalRow>
 
               {/* Loyalty Discount */}
-              {loyaltyDiscount > 0 && (
+              {loyaltyShown > 0 && (
                 <>
                   <Row style={{ color: '#ea580c', fontWeight: 600 }}>
-                    <span>Loyalty Discount</span>
-                    <strong style={{ color: '#ea580c' }}>-{money(loyaltyDiscount)}</strong>
+                    <span>Loyalty Discount{carried ? ` (${carried.points} pts)` : ''}</span>
+                    <strong style={{ color: '#ea580c' }}>-{money(loyaltyShown)}</strong>
                   </Row>
                   <GrandTotalRow style={{ borderTop: '1px solid #bbf7d0', color: '#059669', paddingTop: '8px' }}>
                     <span style={{ color: '#059669' }}>Net Payable</span>
@@ -1588,7 +1595,7 @@ export default function PaymentDialog({
               </div>
             )}
 
-            {loyaltyEnabled && hasAttachedCustomer && !isCreditPayment && (
+            {loyaltyEnabled && hasAttachedCustomer && !isCreditPayment && !carried && (
               <div style={{
                 marginTop: '6px',
                 padding: '10px 12px',

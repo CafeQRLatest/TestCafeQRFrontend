@@ -1,4 +1,4 @@
-import { getBillCandidates, isBillMergeAvailable, buildBillSettlePayload, buildBillDialogOrder, autoRoundOff, billRowLabel } from '../billMerge';
+import { getBillCandidates, isBillMergeAvailable, buildBillSettlePayload, buildBillDialogOrder, autoRoundOff, billRowLabel, groupsBillRows } from '../billMerge';
 
 const mk = (over) => ({
   id: 'x', orderStatus: 'KITCHEN', paymentStatus: 'PENDING', fulfillmentType: 'DINE_IN', tableNumber: 'T1', orgId: 'o1', grandTotal: 10, ...over,
@@ -69,6 +69,16 @@ describe('autoRoundOff', () => {
     expect(autoRoundOff(99.6, 1, 2)).toBe(0.4);
     expect(autoRoundOff(102, 5, 2)).toBe(-2);
     expect(autoRoundOff(100, 0, 2)).toBe(0);
+  });
+});
+
+describe('groupsBillRows', () => {
+  it('lists every order in the cancelled list, so a cancelled merged bill hides none', () => {
+    expect(groupsBillRows('CANCELLED')).toBe(false);
+  });
+
+  it('keeps one row per merged bill in the completed list', () => {
+    expect(groupsBillRows('COMPLETED')).toBe(true);
   });
 });
 

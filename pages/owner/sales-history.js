@@ -1,3 +1,4 @@
+import { redeemedOn } from '../../utils/carriedLoyalty';
 import { formatQty, uomPrecisionOf } from '../../components/CounterSale/domain/quantity';
 import { useCurrencyDecimals } from '../../hooks/useCurrencyConfig';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
@@ -40,7 +41,7 @@ import PremiumDateTimePicker from '../../components/PremiumDateTimePicker';
 import NiceSelect from '../../components/NiceSelect';
 import { downloadInvoicePdf, generateInvoicePdfDoc } from '../../utils/invoicePdf';
 import { sendWhatsAppBillWithPdf } from '../../utils/whatsappBill';
-import { billRowLabel } from '../../utils/billMerge';
+import { billRowLabel, groupsBillRows } from '../../utils/billMerge';
 import MergedBillDetail from '../../components/MergedBillDetail';
 import { toDisplayItems } from '../../utils/printUtils';
 import { formatTzDate, getBusinessNow, businessTimeToUtc } from '../../utils/timezoneUtils';
@@ -485,7 +486,7 @@ export default function SalesHistoryPage() {
         to: toUtc,
         q: queryToSend || undefined,
         status: resolvedStatus,
-        groupBills: true,
+        groupBills: groupsBillRows(resolvedStatus),
         orgId: filters.branchId === 'ALL' ? undefined : (filters.branchId || orgId || undefined),
         terminalId: filters.terminalId || undefined,
         page,
@@ -743,6 +744,8 @@ export default function SalesHistoryPage() {
         reference: fullOrder.reference ?? editingOrder.reference,
         isCredit: fullOrder.isCredit ?? editingOrder.isCredit,
         creditCustomerId: fullOrder.creditCustomerId ?? editingOrder.creditCustomerId,
+        // Points already redeemed on this sale, so the payment screen keeps the discount.
+        ...redeemedOn(fullOrder, editingOrder),
       } : {};
 
       setPaymentOrder({

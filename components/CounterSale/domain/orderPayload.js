@@ -115,6 +115,7 @@ export function buildProcessedLines({ cart, totals, config }) {
 
     return {
       clientLineId,
+      ...(cartItem?.kitchenKey ? { kitchenKey: cartItem.kitchenKey } : {}),
       productId: cartItem?.productId || pi.productId || pi.product_id || pi.id || pi.pid || null,
       variantId: cartItem?.variantId || null,
       productName,

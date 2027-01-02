@@ -30,3 +30,14 @@ export function confirmStockWarning(showConfirm, err, actionText = 'save the ord
     });
   });
 }
+
+// Sends once; on a stock warning asks, then resends as confirmed. Resolves null if the user declines.
+export async function sendWithStockConfirm(showConfirm, send, actionText, confirmed = false) {
+  try {
+    return { res: await send(confirmed), confirmed };
+  } catch (err) {
+    if (confirmed || !isStockWarningError(err)) throw err;
+    if (!(await confirmStockWarning(showConfirm, err, actionText))) return null;
+    return { res: await send(true), confirmed: true };
+  }
+}

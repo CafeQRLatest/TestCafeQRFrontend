@@ -1,6 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { useCurrencyDecimals } from '../../../../hooks/useCurrencyConfig';
-import { useCurrencySymbol } from '../../../../hooks/useCurrencySymbol';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import { FaShoppingCart, FaSearch, FaMinus, FaPlus, FaCheckCircle, FaExclamationCircle, FaTimes, FaMobileAlt, FaArrowRight, FaSignInAlt, FaUser } from 'react-icons/fa';
@@ -8,11 +6,11 @@ import api from '../../../../utils/api';
 import qrOrderService from '../../../../services/qrOrderService';
 import ActiveTabBanner from '../../../../components/qr/ActiveTabBanner';
 import ActiveTabDrawer from '../../../../components/qr/ActiveTabDrawer';
+import { tableCurrency } from '../../../../utils/tableCurrency';
+import { qrBill } from '../../../../utils/qrBill';
 import { formatQty, uomPrecisionOf } from '../../../../components/CounterSale/domain/quantity';
 
 export default function QRMenuPage() {
-  const currencyDecimals = useCurrencyDecimals();
-  const currencySymbol = useCurrencySymbol();
   const router = useRouter();
   const { clientId, orgId, tableId } = router.query;
 
@@ -24,6 +22,7 @@ export default function QRMenuPage() {
   const [search, setSearch] = useState('');
 
   const [tableInfo, setTableInfo] = useState(null);
+  const { symbol: currencySymbol, decimals: currencyDecimals } = tableCurrency(tableInfo);
   
   const [cart, setCart] = useState({});
   const [isCartOpen, setIsCartOpen] = useState(false);
@@ -39,6 +38,7 @@ export default function QRMenuPage() {
   
   const [orderSuccess, setOrderSuccess] = useState(null);
   const [selectedPayment, setSelectedPayment] = useState('cash');
+  const [quote, setQuote] = useState(null); // server total for the cart it was asked for
 
   // Active Tab / Table Session state
   const [activeOrder, setActiveOrder] = useState(null);
@@ -192,6 +192,22 @@ export default function QRMenuPage() {
   const cartItems = Object.values(cart);
   const cartTotal = cartItems.reduce((acc, item) => acc + (item.price * item.quantity), 0);
   const cartCount = cartItems.reduce((acc, item) => acc + item.quantity, 0);
+  const cartKey = cartItems.map(item => `${item.id}:${item.quantity}`).join('|');
+  const bill = qrBill(quote, cartKey, cartTotal);
+
+  useEffect(() => {
+    if (!clientId || !cartKey) return;
+    const items = cartKey.split('|').map(part => {
+      const [productId, quantity] = part.split(':');
+      return { productId, quantity: Number(quantity) };
+    });
+    // If this fails the cart keeps the menu prices, labelled as before tax.
+    let current = true; // a slow answer for an earlier cart must not replace a newer one
+    qrOrderService.quoteCart(clientId, orgId, { items })
+      .then(res => { if (current) setQuote({ key: cartKey, total: res?.data?.total }); })
+      .catch(() => { if (current) setQuote(null); });
+    return () => { current = false; };
+  }, [clientId, orgId, cartKey]);
 
   const showToast = (msg, type = 'success') => {
     setToast({ msg, type });
@@ -268,6 +284,15 @@ export default function QRMenuPage() {
   // Online payment: only show when backend says enabled AND no active tab (payment settled once per tab)
   const showOnlinePayment = onlinePaymentEnabled && !hasActiveTab;
 
+  // The same lines are priced for payment and saved as the order.
+  const orderItems = () => cartItems.map(i => ({
+    productId: i.id,
+    name: i.name,
+    category: i.category,
+    quantity: i.quantity,
+    price: i.price
+  }));
+
   const submitOrder = async (paymentDetails = {}, manageLoading = true) => {
     if (cartCount === 0) return;
     if (manageLoading) setAuthLoading(true);
@@ -281,13 +306,7 @@ export default function QRMenuPage() {
         razorpayPaymentId: paymentDetails.razorpayPaymentId,
         razorpayOrderId: paymentDetails.razorpayOrderId,
         razorpaySignature: paymentDetails.razorpaySignature,
-        items: cartItems.map(i => ({
-          productId: i.id,
-          name: i.name,
-          category: i.category,
-          quantity: i.quantity,
-          price: i.price
-        }))
+        items: orderItems()
       };
       const res = await qrOrderService.submitOrder(clientId, orgId, payload);
       if (res?.success) {
@@ -321,8 +340,8 @@ export default function QRMenuPage() {
     setAuthLoading(true);
     try {
       await loadRazorpayCheckout();
-      const orderResponse = await api.post('/api/v1/public/payments/create-order', {
-        amount: cartTotal,
+      const orderResponse = await qrOrderService.createPaymentOrder(clientId, orgId, {
+        items: orderItems(),
         currency: tableInfo.currencyCode,
         receipt: `qr_${Date.now()}`,
         customerName: customer?.name,
@@ -337,7 +356,7 @@ export default function QRMenuPage() {
         }
       });
 
-      const payment = orderResponse.data?.data;
+      const payment = orderResponse?.data;
       if (!payment?.orderId || !payment?.keyId) {
         throw new Error('Unable to start online payment');
       }
@@ -802,7 +821,7 @@ export default function QRMenuPage() {
               </div>
               <div className="fcb-text">
                 <span className="fcb-label">View Order</span>
-                <span className="fcb-total">{currencySymbol}{cartTotal.toFixed(currencyDecimals)}</span>
+                <span className="fcb-total">{currencySymbol}{bill.total.toFixed(currencyDecimals)}</span>
               </div>
             </div>
             <div className="fcb-right">
@@ -842,9 +861,15 @@ export default function QRMenuPage() {
               <span>Item Total</span>
               <span>{currencySymbol}{cartTotal.toFixed(currencyDecimals)}</span>
             </div>
+            {bill.tax > 0 && (
+              <div className="cd-bill-row">
+                <span>Tax</span>
+                <span>{currencySymbol}{bill.tax.toFixed(currencyDecimals)}</span>
+              </div>
+            )}
             <div className="cd-bill-row total">
-              <span>Grand Total</span>
-              <span>{currencySymbol}{cartTotal.toFixed(currencyDecimals)}</span>
+              <span>{bill.confirmed ? 'Grand Total' : 'Total before tax'}</span>
+              <span>{currencySymbol}{bill.total.toFixed(currencyDecimals)}</span>
             </div>
 
             {onlinePaymentEnabled && (
@@ -869,7 +894,7 @@ export default function QRMenuPage() {
             )}
              
             <button className="cd-checkout-btn" onClick={placeOrder} disabled={authLoading}>
-              {authLoading ? 'Confirming...' : selectedPayment === 'online' ? `Pay ${currencySymbol}${cartTotal.toFixed(currencyDecimals)}` : 'Confirm Order to Kitchen'}
+              {authLoading ? 'Confirming...' : selectedPayment === 'online' ? `Pay ${currencySymbol}${bill.total.toFixed(currencyDecimals)}` : 'Confirm Order to Kitchen'}
             </button>
           </div>
         </div>

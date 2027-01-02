@@ -250,8 +250,9 @@ function TableContent() {
       setReserving(null);
       setConfirmModal(null);
       fetchTables();
-    } catch {
-      showToast('Status update failed', 'error');
+    } catch (e) {
+      setConfirmModal(null);
+      showToast(e.response?.data?.message || 'Status update failed', 'error');
     }
   };
 

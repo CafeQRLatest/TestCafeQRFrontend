@@ -1,3 +1,4 @@
+import { redeemedOn } from '../../utils/carriedLoyalty';
 import { formatQty, uomPrecisionOf } from '../../components/CounterSale/domain/quantity';
 import { useCurrencyDecimals } from '../../hooks/useCurrencyConfig';
 // pages/owner/orders.js
@@ -10,8 +11,13 @@ import api from '../../utils/api';
 import { autoOpenCashDrawerAfterSettle, CASH_DRAWER_TRIGGERS } from '../../utils/cashDrawer';
 import { useAuth } from '../../context/AuthContext';
 import { isNonFoodType } from '../../utils/businessTerms';
-import { getQueuedOfflineOrders } from '../../utils/offlineStore';
-import { isKnownOffline } from '../../utils/networkState';
+import { getQueuedOfflineOrders, getQueuedOperations } from '../../utils/offlineStore';
+import { subscribeLiveOrderChanges } from '../../utils/liveOrderStream';
+import KitchenItems, { CARD_LIST_HEIGHT } from '../../components/KitchenItems';
+import {
+  applyQueuedMarks, isPaidOrder, markLines, sendKitchenMark, summarizeKitchen, withoutFinishedPaid,
+  byOrderTime, blocksSettlement, isItemReadyOn } from '../../utils/kitchenStatus';
+import { createReconnectListener, getNetworkStatus, isKnownOffline } from '../../utils/networkState';
 import DashboardLayout from '../../components/DashboardLayout';
 import { PageContainer } from '../../components/PremiumPOSUI';
 import {
@@ -92,7 +98,7 @@ import { sendWhatsAppBillWithPdf } from '../../utils/whatsappBill';
 import PaymentDialog from '../../components/PaymentDialog';
 import KotPrint from '../../components/KotPrint';
 import EditOrderPanel from '../../components/EditOrderPanel';
-import { completedOrderPaymentChanged, fetchLiveOrderState, isCompletedOrder, mergeLiveOrderState } from '../../utils/completedOrderRevision';
+import { buildSettleRequest, completedOrderPaymentChanged, fetchLiveOrderState, isCompletedOrder, mergeLiveOrderState } from '../../utils/completedOrderRevision';
 import {
   isAndroidPrintStationEnabled,
   markCloudPrintJobPrinted,
@@ -111,7 +117,7 @@ import NiceSelect from '../../components/NiceSelect';
 import PremiumDateTimePicker from '../../components/PremiumDateTimePicker';
 import { getFCMToken } from '../../lib/firebase/messaging';
 import { stopDeliveryAlarm } from '../../utils/audio';
-import { isStockWarningError, confirmStockWarning } from '../../utils/stockWarning';
+import { isStockWarningError, confirmStockWarning, sendWithStockConfirm } from '../../utils/stockWarning';
 import { isKitchenModuleEnabled, getCachedConfig } from '../../utils/moduleVisibility';
 import {
   getStoredPushToken,
@@ -199,10 +205,24 @@ const TABLE_STATUS_CUBE = {
 const TABLE_CUBE_LEGEND = [
   { bg: '#ef4444', label: 'New / Occupied' },
   { bg: '#10b981', label: 'Billed' },
+  { bg: '#64748b', label: 'Paid' },
 ];
 
 function tableCubeColor(status) {
+  if (isPaidOrder({ orderStatus: status })) return { bg: '#64748b', label: 'Paid' };
   return TABLE_STATUS_CUBE[String(status || 'CONFIRMED').toUpperCase()] || TABLE_STATUS_CUBE.CONFIRMED;
+}
+
+// Kitchen status and ready count on an order tile.
+function KitchenTileStatus({ order }) {
+  const { state, label, ready, total } = summarizeKitchen(order);
+  if (!state) return null;
+  return (
+    <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', fontSize: 8, lineHeight: 1.2, fontWeight: 700 }}>
+      <span>{label}</span>
+      <span>{ready}/{total}</span>
+    </span>
+  );
 }
 
 // ─── Sales History Helpers ───────────────────────────────────────────────────
@@ -357,7 +377,7 @@ export default function OrdersPage() {
   const currencyDecimals = useCurrencyDecimals();
   const { notify, showConfirm } = useNotification();
   const router = useRouter();
-  const { timezone, orgId, userRole, switchBranch, canCancelOrder, canPrintOrder, hasModule, posType, canAutoOpenCashDrawer } = useAuth();
+  const { timezone, clientId, orgId, userRole, switchBranch, canCancelOrder, canPrintOrder, hasModule, posType, canAutoOpenCashDrawer } = useAuth();
   const sliderRef = useRef(null);
   const historyFiltersTouchedRef = useRef(false);
   const historyAbortControllerRef = useRef(null);
@@ -402,10 +422,15 @@ export default function OrdersPage() {
   }, [orgId, hasSetDefaultSegment, hasModule]);
   const [liveOrders, setLiveOrders] = useState([]);
   const [queuedOrders, setQueuedOrders] = useState([]);
+  // The board's own list with the kitchen module on: live orders plus paid ones with items still pending.
+  // liveOrders keeps deciding which tables are taken. Null until loaded.
+  const [kitchenOrders, setKitchenOrders] = useState(null);
+  const [queuedMarks, setQueuedMarks] = useState([]);
   const loadOfflineOrderState = useCallback(async () => {
     try {
-      const queued = await getQueuedOfflineOrders();
+      const [queued, operations] = await Promise.all([getQueuedOfflineOrders(), getQueuedOperations()]);
       setQueuedOrders(queued || []);
+      setQueuedMarks(operations || []);
     } catch (error) {
       console.warn('Failed to load offline order state', error?.message || error);
     }
@@ -440,6 +465,7 @@ export default function OrdersPage() {
   const [printKind, setPrintKind] = useState('kot');
 
   const [config, setConfig] = useState(null);
+  const readyOn = kitchenEnabled && isItemReadyOn(config);
   const sym = config?.currencySymbol || '';
   const [creditCustomers, setCreditCustomers] = useState([]);
   const [actionBusy, setActionBusy] = useState(null);
@@ -503,6 +529,8 @@ export default function OrdersPage() {
 
           const totalVal = histOrderTotal(order);
           const statusBorderColor = getStatusBorderColor(order.orderStatus || order.order_status);
+          const isPaid = readyOn && isPaidOrder(order);
+          const showKitchen = readyOn && Boolean(summarizeKitchen(order).state);
 
           return (
             <OrderCard
@@ -643,6 +671,14 @@ export default function OrdersPage() {
                 </div>
               )}
 
+              {showKitchen ? (
+                <KitchenItems
+                  order={order}
+                  timezone={timezone}
+                  listHeight={CARD_LIST_HEIGHT}
+                  onMark={(keys, ready) => handleKitchenMark(order, keys, ready)}
+                />
+              ) : (
               <CardItemsList>
                 {(items || []).map((item, idx) => {
                   const qty = item.quantity || item.qty || 0;
@@ -658,6 +694,7 @@ export default function OrdersPage() {
                   );
                 })}
               </CardItemsList>
+              )}
 
               <CardDivider />
 
@@ -685,7 +722,9 @@ export default function OrdersPage() {
                       $hoverBorder="#86efac"
                       $hoverFg="#166534"
                       onClick={() => isOrderPrePaidOnline(order) ? autoSettleOnlinePaid(order) : setPaymentOrder(order)}
-                      style={{ width: '100%' }}
+                      disabled={readyOn && blocksSettlement(config, order)}
+                      title={readyOn && blocksSettlement(config, order) ? 'Mark all items ready to settle' : undefined}
+                      style={{ width: '100%', ...(readyOn && blocksSettlement(config, order) ? { opacity: 0.45, cursor: 'not-allowed' } : {}) }}
                     >
                       {isOrderPrePaidOnline(order) ? '✓ Settle (Paid Online)' : 'Complete'}
                     </CardActionBtn>
@@ -715,7 +754,7 @@ export default function OrdersPage() {
                     >
                       Bill
                     </CardActionBtn>
-                    <CardActionBtn
+                    {!isPaid && <CardActionBtn
                       type="button"
                       $border="#e5e7eb"
                       $bg="#f9fafb"
@@ -726,7 +765,7 @@ export default function OrdersPage() {
                       onClick={() => setEditingOrder(order)}
                     >
                       Edit
-                    </CardActionBtn>
+                    </CardActionBtn>}
                     <CardActionBtn
                       type="button"
                       $border="#e5e7eb"
@@ -747,7 +786,7 @@ export default function OrdersPage() {
                       Invoice
                     </CardActionBtn>
                   </CardActionGrid>
-                  {canCancelOrder && (
+                  {canCancelOrder && !isPaid && (
                     <CardActionBtn
                       type="button"
                       $border="#fecaca"
@@ -915,9 +954,19 @@ export default function OrdersPage() {
 
     if (!background) { setLoading(true); setError(''); }
     try {
+      // Without it the board falls back to the live list. Awaited below, so refreshes cannot pile up.
+      const kitchenRequest = readyOn
+        ? api.get('/api/v1/orders/sales/kitchen', { signal: controller.signal })
+          .then((res) => res.data?.data || [])
+          .catch(() => null)
+        : null;
       const liveRes = await api.get('/api/v1/orders/sales/live', { signal: controller.signal });
       if (liveOrdersAbortRef.current === controller && isMountedRef.current) {
         setLiveOrders(liveRes.data?.data || []);
+      }
+      if (kitchenRequest) {
+        const kitchen = await kitchenRequest;
+        if (liveOrdersAbortRef.current === controller && isMountedRef.current) setKitchenOrders(kitchen);
       }
     } catch (e) {
       if (e?.name === 'CanceledError') return;
@@ -934,7 +983,7 @@ export default function OrdersPage() {
         await loadOfflineOrderState();
       }
     }
-  }, [loadOfflineOrderState]);
+  }, [loadOfflineOrderState, readyOn]);
 
   const fetchTables = useCallback(async () => {
     if (fetchTablesAbortRef.current) fetchTablesAbortRef.current.abort();
@@ -1265,14 +1314,14 @@ export default function OrdersPage() {
     const handleOffline = () => {
       clearTimeout(pollingTimeoutRef.current);
     };
-    const handleNetworkState = (event) => {
-      if (event?.detail?.offline) {
-        clearTimeout(pollingTimeoutRef.current);
-      } else {
+    const handleNetworkState = createReconnectListener({
+      initiallyOffline: getNetworkStatus().offline,
+      onLost: () => clearTimeout(pollingTimeoutRef.current),
+      onReconnect: () => {
         requestLiveRefresh({ background: true, forceTableFetch: true });
         loadOfflineOrderState();
-      }
-    };
+      },
+    });
     const handleQueueChanged = () => {
       loadOfflineOrderState();
     };
@@ -1395,6 +1444,7 @@ export default function OrdersPage() {
         return false;
       })();
 
+      const redeemed = redeemedOn(await fetchLiveOrderState(api, editingOrder.id), editingOrder);
       setPaymentOrder({
         ...editingOrder,
         lines: editedPayload.lines,
@@ -1407,6 +1457,7 @@ export default function OrdersPage() {
         orderDiscountType: editedPayload.orderDiscountType,
         orderDiscountValue: editedPayload.orderDiscountValue,
         isCompletedEdit: hasOrderEdits, // Only force PUT if the order details actually changed!
+        ...redeemed,
       });
       return;
     }
@@ -1577,19 +1628,14 @@ export default function OrdersPage() {
         return false;
       })();
 
-      let settleId = paymentOrder.id;
-      if (settlementPayload?.updatedOrder && linesChanged) {
-        // Lines changed → void the old order and create a new one with updated items.
-        // The backend returns a NEW UUID; we must use that for the settle call.
-        const orderPayload = {
-          ...settlementPayload.updatedOrder,
-          paymentStatus: 'PENDING', // Force pending so backend doesn't auto-generate old payment during update
-        };
-        const putRes = await api.patch(`/api/v1/orders/${paymentOrder.id}`, orderPayload);
-        const newId = putRes?.data?.data?.id;
-        if (newId) settleId = newId;
-      }
-      // Always settle/complete-credit on the (potentially new) order ID.
+      // Lines changed: the edit voids the old order and creates a new one. It travels with the
+      // payment (below) so both are saved together, or neither is.
+      const orderEdit = settlementPayload?.updatedOrder && linesChanged ? {
+        ...settlementPayload.updatedOrder,
+        paymentStatus: 'PENDING', // Force pending so backend doesn't auto-generate old payment during update
+      } : null;
+
+      // Settle or complete as credit, together with the edit when there is one.
       // discountAmount and roundOffAmount in the payload are handled by the settle
       // endpoint directly, so discount-only changes are safe without a prior PUT.
       //
@@ -1643,10 +1689,20 @@ export default function OrdersPage() {
         deferWhatsAppDispatch: !!targetPhone || customerCleared,
       };
 
-      const url = payloadToSend.paymentMethod === 'CREDIT'
-        ? `/api/v1/orders/${settleId}/complete-credit`
-        : `/api/v1/orders/${settleId}/settle`;
-      const res = await api.post(url, payloadToSend);
+      const paid = await sendWithStockConfirm(
+        showConfirm,
+        (stockConfirmed) => {
+          const { url, body } = buildSettleRequest(paymentOrder.id, orderEdit, payloadToSend, stockConfirmed);
+          return api.post(url, body);
+        },
+        orderEdit ? 'save the edit and take the payment' : 'settle the payment anyway',
+        Boolean(settlementPayload?.confirmStockWarning)
+      );
+      if (!paid) {
+        notify('info', 'Settlement cancelled.');
+        return;
+      }
+      const res = paid.res;
       const settledOrder = res?.data?.data;
       // Cash drawer: kick after settling an existing kitchen/table order (config + role + tender rules; never throws).
       autoOpenCashDrawerAfterSettle({
@@ -1754,12 +1810,24 @@ export default function OrdersPage() {
     sliderRef.current?.scrollBy({ left: 400, behavior: 'smooth' });
   };
 
+  // Marks and new orders from other screens show within seconds; polling above stays as the fallback.
+  useEffect(() => {
+    if (!readyOn) return undefined;
+    return subscribeLiveOrderChanges({
+      clientId,
+      orgId,
+      onChange: () => requestLiveRefresh({ background: true }),
+    });
+  }, [readyOn, clientId, orgId, requestLiveRefresh]);
+
   const { tableOrders, parcelOrders, deliveryOrders, activeList } = useMemo(() => {
     const tableOrders = [];
     const parcelOrders = [];
     const deliveryOrders = [];
 
-    const merged = mergeOrdersWithQueued(liveOrders, queuedOrders);
+    const source = (readyOn && kitchenOrders) || liveOrders;
+    let merged = mergeOrdersWithQueued(source, queuedOrders);
+    if (readyOn) merged = withoutFinishedPaid(applyQueuedMarks(merged, queuedMarks));
 
     for (const order of merged) {
       if (order.tableNumber != null || order.fulfillmentType === 'DINE_IN') {
@@ -1779,12 +1847,33 @@ export default function OrdersPage() {
       const timeB = new Date(b.updatedAt || b.updated_at || b.createdAt || b.created_at);
       return timeB - timeA;
     };
-    if (activeSegment === 'table') activeList = [...tableOrders].sort(byUpdated);
-    else if (activeSegment === 'parcel') activeList = [...parcelOrders].sort(byUpdated);
-    else if (activeSegment === 'delivery') activeList = [...deliveryOrders].sort(byUpdated);
+    const order = readyOn ? byOrderTime : byUpdated;
+    if (activeSegment === 'table') activeList = [...tableOrders].sort(order);
+    else if (activeSegment === 'parcel') activeList = [...parcelOrders].sort(order);
+    else if (activeSegment === 'delivery') activeList = [...deliveryOrders].sort(order);
 
     return { tableOrders, parcelOrders, deliveryOrders, activeList };
-  }, [liveOrders, queuedOrders, activeSegment]);
+  }, [liveOrders, kitchenOrders, queuedOrders, queuedMarks, readyOn, activeSegment]);
+
+  // Shows the mark at once, then sends it. A refused mark is undone.
+  const handleKitchenMark = async (order, keys, ready) => {
+    const apply = (value) => {
+      const tap = { ready: value, tappedAt: new Date().toISOString() };
+      const patch = (list) => (list ? markLines(list, keys, tap) : list);
+      setLiveOrders(patch);
+      setKitchenOrders(patch);
+      setQueuedOrders(patch);
+      setSelectedTableOrder((current) => (current ? markLines([current], keys, tap)[0] : current));
+    };
+    apply(ready);
+    try {
+      await sendKitchenMark(order.id, keys, ready);
+    } catch (e) {
+      apply(!ready);
+      notify('error', 'Could not update the kitchen status: ' + (e.response?.data?.message || e.message));
+      requestLiveRefresh({ background: true });
+    }
+  };
 
   const histStatusBadgeColors = (tone) => {
     switch (tone) {
@@ -2113,8 +2202,9 @@ export default function OrdersPage() {
                             const cube = tableCubeColor(order.orderStatus);
                             const tableLabel = order.tableLabel || order.tableNumber || order.tableName || 'Table';
                             return (
-                              <TableOrderCube key={order.id} role="button" tabIndex={0} $bg={cube.bg} $ring={`${cube.bg}55`} $shadow={`${cube.bg}44`} onClick={() => handleOpenTableOrderDetails(order)}>
+                              <TableOrderCube key={order.id} role="button" tabIndex={0} $bg={cube.bg} $ring={`${cube.bg}55`} $shadow={`${cube.bg}44`} onClick={() => handleOpenTableOrderDetails(order)} style={readyOn ? { flexDirection: 'column' } : undefined}>
                                 <span className="table-no">{tableLabel}</span>
+                                {readyOn && <KitchenTileStatus order={order} />}
                               </TableOrderCube>
                             );
                           })}
@@ -2153,6 +2243,7 @@ export default function OrdersPage() {
                           >
                             <span className="token-no">{tokenLabel}</span>
                             <span className="token-name">{nameLabel}</span>
+                            {readyOn && <KitchenTileStatus order={order} />}
                           </TokenCube>
                         );
                       })}
@@ -2390,7 +2481,12 @@ export default function OrdersPage() {
             />
           )}
 
-          {selectedTableOrder && (
+          {selectedTableOrder && (() => {
+            // The board's copy is the freshest, so marks made elsewhere show while the popup is open.
+            const popupOrder = activeList.find((o) => o.id === selectedTableOrder.id) || selectedTableOrder;
+            const isPopupPaid = readyOn && isPaidOrder(popupOrder);
+            const popupKitchen = readyOn && Boolean(summarizeKitchen(popupOrder).state);
+            return (
             <ModalOverlay onClick={() => setSelectedTableOrder(null)}>
               <OrderDetailsModal $accent={tableCubeColor(selectedTableOrder.orderStatus).bg} onClick={e => e.stopPropagation()}>
                 <div className="detail-head">
@@ -2431,7 +2527,7 @@ export default function OrdersPage() {
                   </div>
 
                   {/* Change Table Section - only for active dine-in orders with a table (not billed, completed, paid, void, cancelled) */}
-                  {selectedTableOrder.tableNumber && !['BILLED', 'COMPLETED', 'CANCELLED', 'VOID', 'PAID'].includes(String(selectedTableOrder.orderStatus).toUpperCase()) && (
+                  {!isPopupPaid && selectedTableOrder.tableNumber && !['BILLED', 'COMPLETED', 'CANCELLED', 'VOID', 'PAID'].includes(String(selectedTableOrder.orderStatus).toUpperCase()) && (
                     <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '8px 12px' }}>
                       {!changeTableMode ? (
                         <button
@@ -2496,7 +2592,7 @@ export default function OrdersPage() {
                   )}
 
                   {/* Linked tables: chips with Remove (non-primary), and Add table */}
-                  {selectedTableOrder.tableNumber && (() => {
+                  {!isPopupPaid && selectedTableOrder.tableNumber && (() => {
                     const linked = Array.isArray(selectedTableOrder.linkedTables) ? selectedTableOrder.linkedTables : [];
                     const linkedIds = new Set(linked.map(l => String(l.id)));
                     const addable = availableMoveTables.filter(t => !linkedIds.has(String(t.id)));
@@ -2658,6 +2754,16 @@ export default function OrdersPage() {
                     );
                   })()}
 
+                  {popupKitchen ? (
+                    <div style={{ padding: 10 }}>
+                      <KitchenItems
+                        order={popupOrder}
+                        timezone={timezone}
+                        onMark={(keys, ready) => handleKitchenMark(popupOrder, keys, ready)}
+                        amountOf={(line) => money(line.lineTotal ?? line.line_total ?? 0, sym, currencyDecimals)}
+                      />
+                    </div>
+                  ) : (
                   <div className="detail-items">
                     {toDisplayItems(selectedTableOrder).map((line, i) => {
                       const qty = Number(line.quantity || 1);
@@ -2688,6 +2794,7 @@ export default function OrdersPage() {
                       );
                     })}
                   </div>
+                  )}
                 </div>
 
                 <div className="detail-footer">
@@ -2736,8 +2843,13 @@ export default function OrdersPage() {
                   </div>
 
                   <div className="detail-actions">
-                    <div className="actions-row-primary">
-                      <ActionBtn $variant="success" style={{ width: '100%' }} onClick={() => {
+                    {!isPopupPaid && <div className="actions-row-primary">
+                      <ActionBtn
+                        $variant="success"
+                        disabled={readyOn && blocksSettlement(config, popupOrder)}
+                        title={readyOn && blocksSettlement(config, popupOrder) ? 'Mark all items ready to settle' : undefined}
+                        style={{ width: '100%', ...(readyOn && blocksSettlement(config, popupOrder) ? { opacity: 0.45, cursor: 'not-allowed' } : {}) }}
+                        onClick={() => {
                         if (isOrderPrePaidOnline(selectedTableOrder)) {
                           autoSettleOnlinePaid(selectedTableOrder);
                           setSelectedTableOrder(null);
@@ -2748,15 +2860,15 @@ export default function OrdersPage() {
                       }}>
                         <FaCheckCircle /> {isOrderPrePaidOnline(selectedTableOrder) ? 'Settle (Paid Online)' : 'Complete Order'}
                       </ActionBtn>
-                    </div>
+                    </div>}
                     
                     <div className="actions-grid-secondary">
-                      <ActionBtn $variant="secondary" onClick={() => {
+                      {!isPopupPaid && <ActionBtn $variant="secondary" onClick={() => {
                         setEditingOrder(selectedTableOrder);
                         setSelectedTableOrder(null);
                       }}>
                         <FaEdit /> Edit
-                      </ActionBtn>
+                      </ActionBtn>}
                       {canPrintOrder !== false && (
                         <>
                           <ActionBtn $variant="secondary" onClick={() => {
@@ -2766,30 +2878,32 @@ export default function OrdersPage() {
                             <FaPrint /> KOT
                           </ActionBtn>
                           <ActionBtn $variant="secondary" onClick={() => {
-                            if (localPrintWillHandleKind('bill')) {
+                            if (!isPopupPaid && localPrintWillHandleKind('bill')) {
                               handlePrintBill(selectedTableOrder);
                             }
-                            updateStatus(selectedTableOrder.id, 'BILLED');
+                            if (isPopupPaid) handlePrintBill(popupOrder);
+                            else updateStatus(selectedTableOrder.id, 'BILLED');
                             setSelectedTableOrder(null);
                           }}>
                             <FaReceipt /> Bill
                           </ActionBtn>
                         </>
                       )}
-                      <ActionBtn $variant="danger" onClick={(e) => {
+                      {!isPopupPaid && <ActionBtn $variant="danger" onClick={(e) => {
                         e.stopPropagation();
                         setCancelReason('');
                         setCancelOrder(selectedTableOrder);
                         setSelectedTableOrder(null);
                       }}>
                         <FaTimesCircle /> Cancel
-                      </ActionBtn>
+                      </ActionBtn>}
                     </div>
                   </div>
                 </div>
               </OrderDetailsModal>
             </ModalOverlay>
-          )}
+            );
+          })()}
 
           {cancelOrder && (
             <ModalOverlay onClick={() => setCancelOrder(null)}>

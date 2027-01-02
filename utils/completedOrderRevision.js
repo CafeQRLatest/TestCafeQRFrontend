@@ -62,3 +62,19 @@ export function completedOrderPaymentChanged(order, payload) {
 
   return false;
 }
+
+// An edited order is sent together with its payment, so the server saves both or neither.
+export function buildSettleRequest(orderId, orderEdit, payment, stockConfirmed = false) {
+  const confirmed = (body) => (stockConfirmed ? { ...body, confirmStockWarning: true } : body);
+  const { updatedOrder: _updatedOrder, ...paymentFields } = payment || {};
+  const isCredit = paymentFields.paymentMethod === 'CREDIT';
+  const base = `/api/v1/orders/${orderId}`;
+
+  if (!orderEdit) {
+    return { url: `${base}/${isCredit ? 'complete-credit' : 'settle'}`, body: confirmed(paymentFields) };
+  }
+  return {
+    url: `${base}/revise-and-settle`,
+    body: { order: confirmed(orderEdit), [isCredit ? 'credit' : 'settle']: confirmed(paymentFields) },
+  };
+}

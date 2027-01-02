@@ -47,6 +47,7 @@ import {
   RoundOffField,
   FooterControls,
 } from './EditOrderPanel.styles';
+import { consolidateLines, quantityByVariant, resizeLines } from './CounterSale/domain/editLines';
 
 const toNumber = (value) => {
   const parsed = Number(value);
@@ -128,6 +129,7 @@ function normalizeLine(line, index) {
     id: line.id || line.lineId || line.line_id || null,
     lineId: line.id || line.lineId || line.line_id || null,
     clientLineId: line.clientLineId || line.client_line_id || null,
+    kitchenKey: line.kitchenKey || null,
     productId: line.productId || line.product_id || null,
     variantId,
     variantName,
@@ -152,29 +154,7 @@ function normalizeLine(line, index) {
   };
 }
 
-function consolidateLoadedLines(rawLines) {
-  const consolidated = [];
-  (rawLines || []).forEach((rawLine, index) => {
-    const normalized = normalizeLine(rawLine, index);
-    const existing = consolidated.find((line) => {
-      if (line.cartKey && normalized.cartKey && line.cartKey === normalized.cartKey) return true;
-      const linePid = String(line.productId || line.product_id || '');
-      const normPid = String(normalized.productId || normalized.product_id || '');
-      if (!linePid || linePid !== normPid) return false;
-      const lineVid = String(line.variantId || line.variant_id || 'base');
-      const normVid = String(normalized.variantId || normalized.variant_id || 'base');
-      return lineVid === normVid;
-    });
-
-    if (existing) {
-      existing.quantity += normalized.quantity;
-      existing.originalQuantity = (existing.originalQuantity || 0) + (normalized.originalQuantity || 0);
-    } else {
-      consolidated.push(normalized);
-    }
-  });
-  return consolidated;
-}
+const consolidateLoadedLines = (rawLines) => consolidateLines((rawLines || []).map(normalizeLine));
 
 function productToLine(product) {
   return {
@@ -790,13 +770,16 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
     for (const existing of existingProductLines) {
       const proposed = selectedOptions.find(opt => String(opt.id) === String(existing.variantId));
       const proposedQty = proposed ? proposed.quantity : 0;
+      const originalQty = existingProductLines
+        .filter((line) => String(line.variantId) === String(existing.variantId))
+        .reduce((sum, line) => sum + (line.originalQuantity || 0), 0);
 
-      if (proposedQty === 0 && existing.originalQuantity > 0 && !canDeleteOrderItem) {
+      if (proposedQty === 0 && originalQty > 0 && !canDeleteOrderItem) {
         notify('error', `You do not have permission to delete the existing variant: ${existing.displayName || existing.productName}`);
         return; // Abort sync completely
       }
 
-      if (proposedQty > 0 && proposedQty < existing.originalQuantity && !canDecrementOrderItem) {
+      if (proposedQty > 0 && proposedQty < originalQty && !canDecrementOrderItem) {
         notify('error', `You do not have permission to decrease the quantity of the existing variant: ${existing.displayName || existing.productName}`);
         return; // Abort sync completely
       }
@@ -819,16 +802,13 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
         const cartKey = `${variantProduct.id}:${variant.id}`;
         
         // Check if this variant already existed in the order
-        const existing = existingProductLinesCurrent.find(
+        const existing = existingProductLinesCurrent.filter(
           (line) => String(line.variantId) === String(variant.id)
         );
 
-        if (existing) {
-          // Merge: keep identity, tax, discounts, etc., but update quantity
-          next.push({
-            ...existing,
-            quantity: variant.quantity,
-          });
+        if (existing.length) {
+          // Keep identity, tax, discounts, etc., and only change quantities
+          next.push(...resizeLines(existing, variant.quantity));
         } else {
           // New variant line
           next.push({
@@ -886,12 +866,7 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
   const currentVariantQuantities = useMemo(() => {
     if (!variantProduct) return {};
     const productId = String(variantProduct.id);
-    return lines
-      .filter((line) => String(line.productId) === productId && line.variantId)
-      .reduce((acc, line) => {
-        acc[String(line.variantId)] = line.quantity;
-        return acc;
-      }, {});
+    return quantityByVariant(lines.filter((line) => String(line.productId) === productId));
   }, [lines, variantProduct]);
 
   const updateQty = (cartKey, delta) => {
@@ -939,6 +914,7 @@ export default function EditOrderPanel({ order, onClose, onSave, saving = false 
       return {
         id: line.id || line.lineId || line.line_id || null,
         clientLineId,
+        kitchenKey: line.kitchenKey || null,
         productId: line.productId || null,
         variantId: line.variantId || null,
         productName: line.displayName || line.productName || 'Item',

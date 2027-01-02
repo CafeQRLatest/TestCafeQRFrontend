@@ -71,6 +71,9 @@ import {
   localPrintWillHandleKind,
 } from '../utils/cloudPrintStation';
 import PaymentDialog from './PaymentDialog';
+import KitchenItems, { CARD_LIST_HEIGHT } from './KitchenItems';
+import {
+  applyQueuedMarks, belongsOnKitchenTab, isPaidOrder, markLines, sendKitchenMark, summarizeKitchen, blocksSettlement, isItemReadyOn } from '../utils/kitchenStatus';
 import KotPrint from './KotPrint';
 import EditOrderPanel from './EditOrderPanel';
 import { isStockWarningError, confirmStockWarning } from '../utils/stockWarning';
@@ -290,6 +293,9 @@ function orderCubeStyle(status) {
   if (s === 'BILLED') {
     return { bg: '#10b981', fg: '#ffffff', border: '#059669', label: 'Billed' };
   }
+  if (isPaidOrder({ orderStatus: s })) {
+    return { bg: '#64748b', fg: '#ffffff', border: '#475569', label: 'Paid' };
+  }
   // All active/cooking/ready orders use red as occupied
   return { bg: '#ef4444', fg: '#ffffff', border: '#dc2626', label: 'Occupied' };
 }
@@ -324,6 +330,18 @@ function CardToolBtn({ tone = 'sky', icon: Icon, label, busyLabel, doneLabel, bu
   );
 }
 
+/* Kitchen status and ready count on a 60px order tile. */
+function KitchenTileStatus({ order, color }) {
+  const { state, label, ready, total } = summarizeKitchen(order);
+  if (!state) return null;
+  return (
+    <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', fontSize: 8, lineHeight: 1.2, fontWeight: 700, color, marginTop: 1 }}>
+      <span>{label}</span>
+      <span>{ready}/{total}</span>
+    </span>
+  );
+}
+
 /* ─── Live Order Board Subcomponent (Vertical List & Responsive Cards) ─── */
 function LiveOrderBoardView({
   ordersList = [],
@@ -334,6 +352,7 @@ function LiveOrderBoardView({
   canPrintOrder = true,
   canSettlePayment = true,
   timezone = null,
+  kitchen = null,
   onSelectOrder,
   onPrintKot,
   onPrintBill,
@@ -430,11 +449,15 @@ function LiveOrderBoardView({
               .split(/\s*\+\s*/)
               .map(n => n.trim())
               .filter(Boolean);
-            const canChangeTable = Boolean(onChangeTable) && !['COMPLETED', 'CANCELLED', 'VOID'].includes(s);
+            const isPaid = isPaidOrder(order);
+            const canChangeTable = Boolean(onChangeTable) && !isPaid && !['CANCELLED', 'VOID'].includes(s);
             const showPrint = canPrintOrder !== false;
-            const canChangeType = Boolean(onChangeOrderType) && !['COMPLETED', 'CANCELLED', 'VOID', 'MERGED'].includes(s)
+            const canChangeType = Boolean(onChangeOrderType) && !isPaid && !['CANCELLED', 'VOID', 'MERGED'].includes(s)
               && (!hasOtherOrderType || hasOtherOrderType(order));
-            const toolCount = (showPrint ? 2 : 0) + 1 + (canCancelOrder ? 1 : 0);
+            const canCancel = canCancelOrder && !isPaid;
+            const toolCount = (showPrint ? 2 : 0) + (isPaid ? 0 : 1) + (canCancel ? 1 : 0);
+            const showKitchen = Boolean(kitchen && summarizeKitchen(order).state);
+            const waiting = Boolean(kitchen) && blocksSettlement(kitchen.config, order);
             const hasMeta = Boolean(order.customerPhone || order.customerName || order.deliveryAddress);
             const note = order.notes || order.remarks || order.specialInstructions;
 
@@ -452,7 +475,7 @@ function LiveOrderBoardView({
                       {isBilled ? <FaCheckCircle size={9} /> : <span className="lob-dot" />}
                       {isBilled
                         ? 'Billed'
-                        : (s === 'KITCHEN' ? 'Ordered' : String(order.orderStatus || 'Ordered').replace(/_/g, ' ').toLowerCase())}
+                        : isPaid ? 'Paid' : (s === 'KITCHEN' ? 'Ordered' : String(order.orderStatus || 'Ordered').replace(/_/g, ' ').toLowerCase())}
                     </span>
                   </div>
                   <div className="lob-head-right">
@@ -513,7 +536,18 @@ function LiveOrderBoardView({
                 )}
 
                 {/* Items */}
-                {Array.isArray(order.lines) && order.lines.length > 0 && (
+                {showKitchen && (
+                  <div style={{ padding: '0 2px' }}>
+                    <KitchenItems
+                      order={order}
+                      timezone={timezone}
+                      listHeight={CARD_LIST_HEIGHT}
+                      onMark={(keys, ready) => kitchen.onMark(order, keys, ready)}
+                      amountOf={(item) => money(getItemLineTotal(item), sym, currencyDecimals)}
+                    />
+                  </div>
+                )}
+                {!showKitchen && Array.isArray(order.lines) && order.lines.length > 0 && (
                   <ul className="lob-items">
                     {order.lines.map((item, idx) => (
                       <li key={idx} className="lob-item">
@@ -571,7 +605,7 @@ function LiveOrderBoardView({
                         onClick={() => onPrintKot && onPrintKot(order)}
                       />
                     )}
-                    <CardToolBtn
+                    {!isPaid && <CardToolBtn
                       tone="teal"
                       icon={FaEdit}
                       label="Edit"
@@ -582,8 +616,8 @@ function LiveOrderBoardView({
                       disabled={isThisOrderBusy}
                       title={isEditBusy ? 'Opening editor...' : (hasEdited ? 'Order edited (Click to edit again)' : 'Edit Order')}
                       onClick={() => onEditOrder && onEditOrder(order)}
-                    />
-                    {canCancelOrder && (
+                    />}
+                    {canCancel && (
                       <CardToolBtn
                         tone="rose"
                         icon={FaTimesCircle}
@@ -595,12 +629,12 @@ function LiveOrderBoardView({
                     )}
                   </div>
 
-                  {canSettlePayment !== false && (
+                  {canSettlePayment !== false && !isPaid && (
                     <button
                       type="button"
                       className="lob-settle"
-                      disabled={isThisOrderBusy}
-                      title="Settle Payment"
+                      disabled={isThisOrderBusy || waiting}
+                      title={waiting ? 'Mark all items ready to settle' : 'Settle Payment'}
                       onClick={() => onSettleOrder && onSettleOrder(order)}
                     >
                       <FaCreditCard size={14} />
@@ -652,6 +686,7 @@ export default function PosOrderTypeModal({
     config?.sendToKitchenEnabled !== false &&
     (isKitchenModuleEnabled(config) || (hasModule ? hasModule('KOT', orgId) : true))
   );
+  const readyOn = isKitchenEnabled && isItemReadyOn(config);
   // Sound Alerts state
   const [soundEnabled, setSoundEnabled] = useState(true);
   
@@ -824,6 +859,8 @@ export default function PosOrderTypeModal({
 
   // Live Orders state (Strictly live orders only)
   const [liveOrders, setLiveOrders] = useState([]);
+  // The Kitchen tab's own list: live orders plus paid ones with items still pending. Null until loaded.
+  const [kitchenSourceOrders, setKitchenSourceOrders] = useState(null);
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [creditCustomers, setCreditCustomers] = useState([]);
   const [completedOrders, setCompletedOrders] = useState([]);
@@ -915,11 +952,23 @@ export default function PosOrderTypeModal({
   const fetchLiveOrders = useCallback(async () => {
     try {
       setLoadingOrders(true);
+      const queuedMarks = readyOn ? (await getQueuedOperations().catch(() => [])) : [];
+      if (!readyOn) setKitchenSourceOrders(null);
+      if (readyOn) {
+        api.get('/api/v1/orders/sales/kitchen')
+          .then((kitchenRes) => {
+            if (isMountedRef.current) {
+              setKitchenSourceOrders(applyQueuedMarks(kitchenRes.data?.data || [], queuedMarks));
+            }
+          })
+          // Without it the Kitchen tab falls back to the live list.
+          .catch(() => { if (isMountedRef.current) setKitchenSourceOrders(null); });
+      }
       const res = await api.get('/api/v1/orders/sales/live');
       if (isMountedRef.current) {
         // Strictly filter to live orders only
         const raw = res.data?.data || [];
-        const onlyLive = raw.filter(isLiveOrder);
+        const onlyLive = applyQueuedMarks(raw.filter(isLiveOrder), queuedMarks);
         setLiveOrders(prev => {
           if (Array.isArray(prev) && prev.length > 0) {
             const prevIds = new Set(prev.map(o => o.id));
@@ -938,7 +987,26 @@ export default function PosOrderTypeModal({
         setLoadingOrders(false);
       }
     }
-  }, []);
+  }, [readyOn]);
+
+  // Shows the mark at once, then sends it. A refused mark is undone.
+  const handleKitchenMark = async (order, keys, ready) => {
+    const apply = (value) => {
+      const tap = { ready: value, tappedAt: new Date().toISOString() };
+      const patch = (list) => (list ? markLines(list, keys, tap) : list);
+      setLiveOrders(patch);
+      setKitchenSourceOrders(patch);
+      setSelectedLiveOrder((current) => (current ? markLines([current], keys, tap)[0] : current));
+    };
+    apply(ready);
+    try {
+      await sendKitchenMark(order.id, keys, ready);
+    } catch (e) {
+      apply(!ready);
+      notify('error', 'Could not update the kitchen status: ' + (e.response?.data?.message || e.message));
+      fetchLiveOrders();
+    }
+  };
 
   // Fetch credit customers if credit is enabled
   useEffect(() => {
@@ -1059,13 +1127,15 @@ export default function PosOrderTypeModal({
     }
 
     return {
-      kitchenOrders: kitchen,
+      kitchenOrders: readyOn && kitchenSourceOrders
+        ? kitchenSourceOrders.filter(belongsOnKitchenTab)
+        : kitchen,
       tableOrders: tableList,
       takeawayOrders: takeaway,
       deliveryOrders: delivery,
       tableOrderMap: tableMap
     };
-  }, [liveOrders]);
+  }, [liveOrders, kitchenSourceOrders, readyOn]);
 
   // Tabs configuration with live order counts
   const orderTabs = useMemo(() => {
@@ -2008,7 +2078,8 @@ export default function PosOrderTypeModal({
                 border: `1.5px solid ${isHov ? '#ffffff' : statusStyle.border}`,
                 boxShadow: isHov ? '0 8px 20px rgba(0,0,0,0.25)' : 'none',
                 transform: isHov ? 'scale(1.08)' : 'scale(1)',
-                cursor: 'pointer'
+                cursor: 'pointer',
+                ...(readyOn ? { height: 'auto', minHeight: S.cube.height, paddingBottom: 4 } : {})
               }}
               onClick={() => setSelectedLiveOrder(order)}
               onMouseEnter={() => setHoveredTable(order.id)}
@@ -2041,6 +2112,7 @@ export default function PosOrderTypeModal({
                   {order.customerName}
                 </span>
               )}
+              {readyOn && <KitchenTileStatus order={order} color="#ffffff" />}
               {/* Pulsing Live Dot */}
               <span style={S.tableLiveDot} />
             </button>
@@ -2083,6 +2155,7 @@ export default function PosOrderTypeModal({
         canSettlePayment={canSettlePayment}
         onMergeBill={isBillMergeAvailable(config, typeof navigator === 'undefined' || navigator.onLine) ? openBillMerge : null}
         timezone={timezone}
+        kitchen={readyOn ? { onMark: handleKitchenMark, config } : null}
         onNewOrder={onNewOrder}
         newOrderLabel={newOrderLabel}
         onSelectOrder={setSelectedLiveOrder}
@@ -2492,6 +2565,7 @@ export default function PosOrderTypeModal({
                             boxShadow: isHov ? '0 8px 20px rgba(0,0,0,0.1)' : 'none',
                             transform: isHov ? 'scale(1.08)' : 'scale(1)',
                             cursor: combineDisabled ? 'not-allowed' : 'pointer',
+                            ...(hasOrder && readyOn ? { height: 'auto', minHeight: S.cube.height, paddingBottom: 4 } : {}),
                             ...(combineSel ? { background: '#ffedd5' } : {}),
                             ...(combineDisabled ? { opacity: 0.45 } : {})
                           }}
@@ -2508,6 +2582,7 @@ export default function PosOrderTypeModal({
                           }}>
                             {table.tableNumber}{combineSel ? ` #${combinePosition(table) + 1}` : ''}
                           </span>
+                          {hasOrder && readyOn && <KitchenTileStatus order={activeOrder} color={cube.fg} />}
                           {hasOrder && (
                             <span className="pos-table-live-dot" style={S.tableLiveDot} />
                           )}
@@ -2546,6 +2621,10 @@ export default function PosOrderTypeModal({
                     <span style={S.legendItem}>
                       <span style={{ ...S.legendDot, background: '#10b981', border: '1px solid #059669' }} />
                       Billed
+                    </span>
+                    <span style={S.legendItem}>
+                      <span style={{ ...S.legendDot, background: '#64748b', border: '1px solid #475569' }} />
+                      Paid
                     </span>
                   </div>
                 </div>
@@ -2629,7 +2708,15 @@ export default function PosOrderTypeModal({
       </div>
 
       {/* ── Live Order Details Modal ── */}
-      {selectedLiveOrder && (
+      {selectedLiveOrder && (() => {
+        // The freshest copy of this order, so marks made on other screens show while the popup is open.
+        const popupOrder = [...(kitchenSourceOrders || []), ...liveOrders]
+          .find((o) => o.id === selectedLiveOrder.id) || selectedLiveOrder;
+        const isPopupPaid = isPaidOrder(popupOrder);
+        const popupKitchen = readyOn && Boolean(summarizeKitchen(popupOrder).state);
+        const canMoveTable = !isPopupPaid
+          && !['CANCELLED', 'VOID'].includes(String(selectedLiveOrder.orderStatus || '').toUpperCase());
+        return (
         <div style={S.modalBackdrop} onClick={() => setSelectedLiveOrder(null)}>
           <div className="pos-modal-dialog-responsive" style={S.modalDialog} onClick={e => e.stopPropagation()}>
             <div className="pos-modal-header-responsive" style={S.modalHeader}>
@@ -2653,22 +2740,22 @@ export default function PosOrderTypeModal({
                           border: '1.5px solid #fdba74',
                           padding: '3px 10px',
                           borderRadius: 8,
-                          cursor: !['COMPLETED', 'CANCELLED', 'VOID'].includes(String(selectedLiveOrder.orderStatus || '').toUpperCase()) ? 'pointer' : 'default',
+                          cursor: canMoveTable ? 'pointer' : 'default',
                           fontSize: 14,
                           fontWeight: 800,
                           boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
                           transition: 'all 0.15s ease'
                         }}
                         onClick={() => {
-                          if (!['COMPLETED', 'CANCELLED', 'VOID'].includes(String(selectedLiveOrder.orderStatus || '').toUpperCase())) {
+                          if (canMoveTable) {
                             setChangeTableOrder(selectedLiveOrder);
                           }
                         }}
-                        title={!['COMPLETED', 'CANCELLED', 'VOID'].includes(String(selectedLiveOrder.orderStatus || '').toUpperCase()) ? 'Click to change table' : `Table ${selectedLiveOrder.tableNumber}`}
+                        title={canMoveTable ? 'Click to change table' : `Table ${selectedLiveOrder.tableNumber}`}
                       >
                         <FaChair size={14} style={{ color: '#ea580c', opacity: 0.9 }} />
                         <span>Table {String(selectedLiveOrder.tableLabel || selectedLiveOrder.tableNumber).replace(/^t(?=\d+$)/i, '')}</span>
-                        {!['COMPLETED', 'CANCELLED', 'VOID'].includes(String(selectedLiveOrder.orderStatus || '').toUpperCase()) && (
+                        {canMoveTable && (
                           <FaExchangeAlt size={10} style={{ opacity: 0.75, marginLeft: 2 }} />
                         )}
                       </span>
@@ -2759,6 +2846,17 @@ export default function PosOrderTypeModal({
             <div className="pos-modal-body-responsive" style={S.modalBody}>
               {/* Items List */}
               <div style={S.orderItemsBox}>
+                {popupKitchen ? (
+                  <div style={{ padding: 10 }}>
+                    <KitchenItems
+                      order={popupOrder}
+                      timezone={timezone}
+                      onMark={(keys, ready) => handleKitchenMark(popupOrder, keys, ready)}
+                      amountOf={(item) => money(getItemLineTotal(item), sym, currencyDecimals)}
+                    />
+                  </div>
+                ) : (
+                <>
                 <div className="pos-order-items-header-res" style={S.orderItemsHeader}>
                   <span style={{ textAlign: 'left' }}>Item</span>
                   <span style={{ textAlign: 'center' }}>Qty</span>
@@ -2781,6 +2879,8 @@ export default function PosOrderTypeModal({
                     </div>
                   ))}
                 </div>
+                </>
+                )}
 
                 <div style={S.orderTotalRow}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -2922,7 +3022,7 @@ export default function PosOrderTypeModal({
                       <span>{isModalInvoiceBusy ? 'PDF...' : (hasModalInvoice ? 'Invoice Saved' : 'Invoice')}</span>
                     </button>
 
-                    <button
+                    {!isPopupPaid && <button
                       type="button"
                       className={`pos-action-bar-btn ${isModalEditBusy ? 'btn-is-busy' : ''}`}
                       disabled={isModalOrderBusy}
@@ -2959,9 +3059,9 @@ export default function PosOrderTypeModal({
                         <FaEdit size={13} style={{ color: isModalOrderBusy ? '#94a3b8' : '#0d9488' }} />
                       )}
                       <span>{isModalEditBusy ? 'Edit...' : (hasModalEdited ? 'Order Edited' : 'Edit')}</span>
-                    </button>
+                    </button>}
 
-                    {canCancelOrder && (
+                    {canCancelOrder && !isPopupPaid && (
                       <button
                         type="button"
                         className="pos-action-bar-btn pos-action-bar-btn-cancel"
@@ -2988,7 +3088,7 @@ export default function PosOrderTypeModal({
                   </div>
 
                   {/* Row 2: Prominent Centered Settle Payment Button */}
-                  {canSettlePayment !== false && (
+                  {canSettlePayment !== false && !isPopupPaid && (
                   <div className="pos-modal-settle-wrap" style={{ ...S.modalSettleWrap, gap: 8 }}>
                     {isBillMergeAvailable(config, typeof navigator === 'undefined' || navigator.onLine) && isBillCandidate(selectedLiveOrder) && (
                       <button
@@ -3009,12 +3109,13 @@ export default function PosOrderTypeModal({
                     <button
                       type="button"
                       className="pos-settle-primary-btn"
-                      disabled={isModalOrderBusy}
+                      disabled={isModalOrderBusy || (readyOn && blocksSettlement(config, popupOrder))}
+                      title={readyOn && blocksSettlement(config, popupOrder) ? 'Mark all items ready to settle' : 'Settle Payment'}
                       style={{
                         ...S.actionBtnPrimaryCentered,
-                        cursor: isModalOrderBusy ? 'not-allowed' : 'pointer',
+                        cursor: isModalOrderBusy || (readyOn && blocksSettlement(config, popupOrder)) ? 'not-allowed' : 'pointer',
                         pointerEvents: isModalOrderBusy ? 'none' : 'auto',
-                        opacity: isModalOrderBusy ? 0.65 : 1,
+                        opacity: isModalOrderBusy || (readyOn && blocksSettlement(config, popupOrder)) ? 0.5 : 1,
                       }}
                       onClick={() => {
                         if (isModalOrderBusy) return;
@@ -3033,7 +3134,8 @@ export default function PosOrderTypeModal({
             })()}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ── Merge bill ── */}
       {billMerge && !billPayment && (
@@ -3052,12 +3154,19 @@ export default function PosOrderTypeModal({
             </button>
           )}
           onClose={() => setBillMerge(null)}
-          onSettle={(preview) => setBillPayment({
-            preview,
-            order: buildBillDialogOrder(preview),
-            // One key per opening of the payment dialog, so a retry cannot charge twice.
-            key: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `bill-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-          })}
+          onSettle={(preview) => {
+            const ids = new Set((preview.orders || []).map((o) => String(o.id)));
+            if (readyOn && liveOrders.some((o) => ids.has(String(o.id)) && blocksSettlement(config, o))) {
+              notify('error', 'Mark all items ready before settling this bill.');
+              return;
+            }
+            setBillPayment({
+              preview,
+              order: buildBillDialogOrder(preview),
+              // One key per opening of the payment dialog, so a retry cannot charge twice.
+              key: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `bill-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            });
+          }}
         />
       )}
       {billPayment && (
@@ -3953,7 +4062,7 @@ export default function PosOrderTypeModal({
           margin-top: auto;
           position: relative;
           margin-top: auto;
-          padding-top: 8px;
+          padding-top: 5px;
           border-top: 2px dashed #e9edf3;
         }
         .lob-foot::before,
@@ -3987,16 +4096,15 @@ export default function PosOrderTypeModal({
         }
         .lob-card.is-billed .lob-total-amount { color: #059669; }
 
-        .lob-actions { display: flex; flex-direction: column; gap: 8px; }
+        .lob-actions { display: flex; flex-direction: column; gap: 5px; }
         .lob-tools { display: grid; gap: 6px; width: 100%; }
         .lob-tools > * { min-width: 0; }
         .lob-tool {
           display: flex;
-          flex-direction: column;
           align-items: center;
           justify-content: center;
-          gap: 3px;
-          height: 54px;
+          gap: 4px;
+          height: 32px;
           padding: 0 4px;
           border-radius: 12px;
           border: 1px solid #e2e8f0;
@@ -4008,7 +4116,7 @@ export default function PosOrderTypeModal({
           cursor: pointer;
           transition: background 0.3s var(--ease), color 0.3s var(--ease), transform 0.3s var(--ease), box-shadow 0.3s var(--ease);
         }
-        .lob-tool svg { box-sizing: content-box; width: 15px; height: 15px; padding: 5px; border-radius: 50%; background: var(--tbg); color: var(--tfg); flex-shrink: 0; opacity: 1; transition: transform 0.3s var(--ease); }
+        .lob-tool svg { box-sizing: content-box; width: 13px; height: 13px; padding: 2px; border-radius: 50%; background: var(--tbg); color: var(--tfg); flex-shrink: 0; opacity: 1; transition: transform 0.3s var(--ease); }
         .lob-tool:hover:not(:disabled) {
           background: var(--tbg);
           color: var(--tfg);
@@ -4030,7 +4138,7 @@ export default function PosOrderTypeModal({
           gap: 8px;
           width: 100%;
           order: -1;
-          height: 36px;
+          height: 32px;
           border: 0;
           border-radius: 11px;
           font-family: inherit;
@@ -4059,12 +4167,12 @@ export default function PosOrderTypeModal({
 
         /* Self-adapting card: reacts to its own width, not the screen */
         @container (max-width: 250px) {
-          .lob-tool { font-size: 11px; height: 50px; }
+          .lob-tool { flex-direction: column; gap: 2px; font-size: 11px; height: 44px; }
           .lob-tool svg { width: 13px; height: 13px; padding: 4px; }
           .lob-foot { flex-wrap: wrap; }
         }
         @container (min-width: 340px) {
-          .lob-tool { flex-direction: row; gap: 6px; height: 46px; font-size: 12.5px; }
+          .lob-tool { gap: 6px; font-size: 12.5px; }
           .lob-items { max-height: 120px; }
         }
 

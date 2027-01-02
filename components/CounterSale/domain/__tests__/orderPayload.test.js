@@ -1,3 +1,4 @@
+import { addKitchenKeys } from '../kitchenKeys';
 import { buildProcessedLines, buildOrderPayload } from '../orderPayload';
 
 describe('orderPayload domain tests', () => {
@@ -87,5 +88,27 @@ describe('orderPayload domain tests', () => {
 
     expect(payload.lines[0].categoryName).toBe('Rice');
     expect(typeof payload.lines[0].categoryName).toBe('string');
+  });
+});
+
+describe('kitchen keys', () => {
+  it('keeps the key a cart line already has', () => {
+    const cart = [{ productId: 'p1', quantity: 1, price: 10, kitchenKey: 'k1' }];
+    const lines = buildProcessedLines({ cart, totals: { processed_items: [{ quantity: 1, unit_price: 10 }] }, config: {} });
+    expect(lines[0].kitchenKey).toBe('k1');
+  });
+
+  it('gives each new line a key that stays the same for a retry', () => {
+    const store = [];
+    const lines = [{ productId: 'p1' }, { productId: 'p1' }, { productId: 'p2', kitchenKey: 'k1' }];
+
+    const first = addKitchenKeys(lines, store);
+    const retry = addKitchenKeys(lines, store);
+
+    expect(first[0].kitchenKey).toMatch(/^[0-9a-f-]{36}$/);
+    expect(first[1].kitchenKey).not.toBe(first[0].kitchenKey);
+    expect(first[2].kitchenKey).toBe('k1');
+    expect(retry.map((line) => line.kitchenKey)).toEqual(first.map((line) => line.kitchenKey));
+    expect(lines[0].kitchenKey).toBeUndefined();
   });
 });

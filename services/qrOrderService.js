@@ -41,6 +41,22 @@ export const qrOrderService = {
   },
 
   /**
+   * The total, including tax, that this cart will be charged.
+   */
+  async quoteCart(clientId, orgId, payload) {
+    const res = await api.post(`/api/v1/public/menu/${clientId}/${orgId || 'null'}/quote`, payload);
+    return res.data;
+  },
+
+  /**
+   * Starts an online payment for a cart. The server works out the amount, including tax.
+   */
+  async createPaymentOrder(clientId, orgId, payload) {
+    const res = await api.post(`/api/v1/public/menu/${clientId}/${orgId || 'null'}/payment-order`, payload);
+    return res.data;
+  },
+
+  /**
    * Sends OTP for guest customer verification.
    */
   async sendOtp(identifier) {

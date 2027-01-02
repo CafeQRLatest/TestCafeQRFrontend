@@ -604,6 +604,8 @@ export async function getQueuedOfflineOrders() {
   const records = await getQueuedOperations();
   return (records || [])
     .filter((record) => isOrderOperation(record))
+    // A queued kitchen tap is not an order.
+    .filter((record) => !String(record.path || '').endsWith('/kitchen-ready'))
     .filter((record) => ['PENDING', 'CONFLICT'].includes(String(record.status || '').toUpperCase()))
     .map(buildQueuedOrder)
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));

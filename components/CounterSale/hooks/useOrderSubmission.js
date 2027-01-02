@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import Cookies from 'js-cookie';
 import { createOrder } from '../services/counterSaleApi';
 import { buildOrderPayload } from '../domain/orderPayload';
+import { addKitchenKeys } from '../domain/kitchenKeys';
 import { isKnownOffline } from '../../../utils/networkState';
 import { allocateOfflineSequence, ensureOfflineSequenceLeases, isMainOfflineBillingDevice } from '../../../utils/offlineSequences';
 import { isAndroidPrintStationEnabled, localPrintWillHandleKind } from '../../../utils/cloudPrintStation';
@@ -225,8 +226,11 @@ export default function useOrderSubmission({ timezone, createOrderFn = createOrd
       // When a customer phone is known, the POS sends the WhatsApp bill itself (with the invoice PDF),
       // so the server must not send a text-only bill first.
       const preSettlePhone = paymentPayload?.customerPhone || primaryCustomer?.phone || selectedCreditCustomer?.phone || customerSelections?.[0]?.phone;
+      // Added after the fingerprint, which must not change between retries of the same order.
+      transactionRef.current.kitchenKeys = transactionRef.current.kitchenKeys || [];
       let requestPayload = {
         ...payload,
+        ...(payload.lines ? { lines: addKitchenKeys(payload.lines, transactionRef.current.kitchenKeys) } : {}),
         confirmStockWarning: Boolean(confirmStockWarning),
         sourceLocalRef: idempotencyKey,
         ...(effectiveOrderMode === 'settle' && preSettlePhone && !knownOffline ? { deferWhatsAppDispatch: true } : {})

@@ -118,6 +118,18 @@ export const getNetworkStatus = () => {
   };
 };
 
+// Every successful request announces "online", so screens that refresh when the connection returns
+// must react to the change from offline, not to the announcement: refreshing would announce it again.
+export const createReconnectListener = ({ initiallyOffline, onLost, onReconnect }) => {
+  let offline = Boolean(initiallyOffline);
+  return (event) => {
+    const now = Boolean(event?.detail?.offline);
+    if (now) onLost();
+    else if (offline) onReconnect();
+    offline = now;
+  };
+};
+
 if (isBrowser()) {
   window.addEventListener('offline', () => {
     if (isOfflineSyncConfigEnabled()) {
