@@ -59,11 +59,11 @@ const MODULES = [
     desc: 'Forward orders to kitchen display',         
     color: '#f97316',
     children: [
-      { key: 'pm_item_ready', title: 'Item Ready Status', desc: 'Mark each item ready, show ready times on orders and the kitchen display, and keep Settle Payment off until every item is ready (off by default).' },
       { key: 'pm_takeaway_auto_kot', title: 'Auto-Print KOT on Takeaway Settlement', desc: 'When completing/settling a Takeaway order, automatically print Final Bill first, followed by KOT.' },
       { key: 'pm_takeaway_hide_kitchen', title: 'Hide Kitchen Mode for Takeaway POS', desc: 'Force Takeaway orders directly to Settle mode and hide the Kitchen mode toggle button.' },
       { key: 'pm_dinein_auto_kot', title: 'Auto-Print KOT on Dine-In Settlement', desc: 'When completing/settling a Dine-In order, automatically print Final Bill first, followed by KOT.' },
-      { key: 'pm_dinein_hide_kitchen', title: 'Hide Kitchen Mode for Dine-In POS', desc: 'Force Dine-In orders directly to Settle mode and hide the Kitchen mode toggle button.' }
+      { key: 'pm_dinein_hide_kitchen', title: 'Hide Kitchen Mode for Dine-In POS', desc: 'Force Dine-In orders directly to Settle mode and hide the Kitchen mode toggle button.' },
+      { key: 'pm_item_ready', title: 'Item Ready Status', desc: 'Mark each item ready, show ready times on orders and the kitchen display, and keep Settle Payment off until every item is ready (off by default).' }
     ]
   },
   {
