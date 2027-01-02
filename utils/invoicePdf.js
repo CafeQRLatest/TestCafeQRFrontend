@@ -4,6 +4,7 @@
  * for a given order using jsPDF + jspdf-autotable.
  */
 
+import { billToRows, drawBillTo } from './invoiceBillTo';
 import { billSectionHeading, invoiceNumberFields } from './combinedBill';
 import Cookies from 'js-cookie';
 import { Capacitor } from '@capacitor/core';
@@ -215,11 +216,13 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
         ? Promise.resolve({ data: { data: cfg } })
         : api.get(branchId ? `/api/v1/configurations/branch/${branchId}/effective` : '/api/v1/configurations').catch(() => null);
 
-      const [configRes, branchRes, clientRes, loyRes] = await Promise.allSettled([
+      const [configRes, branchRes, clientRes, loyRes, custRes] = await Promise.allSettled([
         configPromise,
         branchId ? api.get(`/api/v1/organizations/${branchId}`).catch(() => null) : Promise.resolve(null),
         api.get('/api/v1/clients/me').catch(() => null),
-        loyaltyCustId ? api.get(`/api/v1/loyalty/customers/${loyaltyCustId}`).catch(() => null) : Promise.resolve(null)
+        loyaltyCustId ? api.get(`/api/v1/loyalty/customers/${loyaltyCustId}`).catch(() => null) : Promise.resolve(null),
+        // The saved customer holds the address, tax ID and email that an order does not carry
+        custId ? api.get(`/api/v1/purchasing/customers/${custId}`).catch(() => null) : Promise.resolve(null)
       ]);
 
       if (!cfg && configRes.status === 'fulfilled') {
@@ -228,6 +231,7 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
       if (branchRes.status === 'fulfilled') branchData = branchRes.value?.data?.data || null;
       if (clientRes.status === 'fulfilled') clientData = clientRes.value?.data?.data || null;
       if (loyRes.status === 'fulfilled') fetchedLoyalty = loyRes.value?.data?.data || null;
+      if (custRes.status === 'fulfilled') fetchedCustomer = custRes.value?.data?.data || null;
     } catch (err) {
       console.warn('Failed to load configuration/org/client/loyalty details:', err);
     }
@@ -478,13 +482,22 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
   const redeemPoints = Number(order?.redeemPoints || order?.redeem_points || order?.loyaltyPointsRedeemed || order?.loyalty_points_redeemed || 0);
 
   // ── Meta band card ────────────────────────────────────────────────────────────
-  const hasCustDetails = !customerData.isGuest && (customerData.name || customerData.phone || customerData.email || customerData.address);
   const [numberField, ordersField] = invoiceNumberFields(order, invoiceNo, orderNo);
   // Several order numbers wrap inside their column; the card grows to hold the extra lines.
   doc.setFont('Roboto', 'bold'); doc.setFontSize(8.5);
   const orderNoLines = doc.splitTextToSize(String(ordersField[1] || ''), 37);
   const wrapH = Math.max(0, orderNoLines.length - 1) * 3.5;
-  const metaCardH = 28 + wrapH;
+  // The card grows to fit whichever column is taller.
+  const dividerX = margin + 86;
+  const custX = dividerX + 6;
+  const custWidth = W - margin - 4 - custX;
+  const isLoyaltyOn = isLoyaltyModuleEnabled(cfg) || cfg?.loyaltyEnabled === true;
+  const billTo = billToRows(customerData, {
+    taxIdLabel,
+    loyaltyPoints: !customerData.isGuest && isLoyaltyOn ? customerData.loyaltyPoints : null,
+  });
+  const billToHeight = drawBillTo(doc, billTo, custX, 0, custWidth, { draw: false });
+  const metaCardH = Math.max(28 + wrapH, billToHeight + 12);
 
   doc.setFillColor(248, 250, 252);
   doc.roundedRect(margin, y, W - (margin * 2), metaCardH, 2, 2, 'F');
@@ -503,7 +516,6 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
   doc.roundedRect(margin, y, W - (margin * 2), metaCardH, 2, 2, 'S');
 
   // Divider between Left (Invoice meta) and Right (Customer / Bill To)
-  const dividerX = margin + 86;
   doc.setDrawColor(226, 232, 240);
   doc.setLineWidth(0.3);
   doc.line(dividerX, y + 3, dividerX, y + metaCardH - 3);
@@ -541,53 +553,17 @@ export async function generateInvoicePdfDoc(order, configOverride = null) {
   metaFieldLight(shouldShowType ? 'TYPE' : 'PAYMENT', shouldShowType ? fulfillment : payLabel, col2x, metaY2);
 
   // Right Section: Bill To / Customer Details
-  const custX = dividerX + 6;
-  let custY = y + 5;
+  const custY = y + 5;
 
   doc.setFont('Roboto', 'bold'); doc.setFontSize(6.8); doc.setTextColor(...TEXT_MUTED);
   doc.text('BILL TO / CUSTOMER', custX, custY);
-  
+
   if (shouldShowType && payMethod) {
     doc.setFont('Roboto', 'normal'); doc.setFontSize(7); doc.setTextColor(...TEXT_MUTED);
     doc.text(`Payment: ${payLabel}`, W - margin - 4, custY, { align: 'right' });
   }
 
-  custY += 4.5;
-
-  if (hasCustDetails) {
-    doc.setFont('Roboto', 'bold'); doc.setFontSize(9); doc.setTextColor(...DARK);
-    const heading = String(customerData.name || customerData.phone || '');
-    if (heading) {
-      doc.text(heading, custX, custY);
-      custY += 4.2;
-    }
-
-    const contactParts = [];
-    if (customerData.name && customerData.phone) contactParts.push(`Ph: ${customerData.phone}`);
-    if (customerData.email) contactParts.push(`Email: ${customerData.email}`);
-    if (contactParts.length > 0) {
-      doc.setFont('Roboto', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...MID);
-      doc.text(contactParts.join('   •   '), custX, custY);
-      custY += 3.8;
-    }
-
-    const extraBadges = [];
-    if (customerData.address) {
-      extraBadges.push(customerData.address.length > 28 ? customerData.address.slice(0, 28) + '…' : customerData.address);
-    }
-    const isLoyaltyOn = isLoyaltyModuleEnabled(cfg) || cfg?.loyaltyEnabled === true;
-    if (isLoyaltyOn && customerData.loyaltyPoints !== null && customerData.loyaltyPoints !== undefined) {
-      extraBadges.push(`Loyalty Points: ${customerData.loyaltyPoints} pts`);
-    }
-    if (customerData.gstin) {
-      extraBadges.push(`GSTIN: ${customerData.gstin}`);
-    }
-
-    if (extraBadges.length > 0) {
-      doc.setFont('Roboto', 'bold'); doc.setFontSize(7); doc.setTextColor(...ORANGE);
-      doc.text(extraBadges.join('   •   '), custX, custY);
-    }
-  }
+  drawBillTo(doc, billTo, custX, custY + 4.5, custWidth);
 
   y += metaCardH + 7;
 
